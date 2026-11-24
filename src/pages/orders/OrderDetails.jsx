@@ -1,9 +1,12 @@
 import { useState, useEffect, Fragment } from "react";
 import { useParams, Link } from "@tanstack/react-router";
-import { ArrowLeft, Printer, MapPin, Phone, Package, Truck, User, AlertCircle, CheckCircle2, Clock } from "lucide-react";
+import { ArrowLeft, Printer, MapPin, Phone, Package, Truck, User, AlertCircle, CheckCircle2, Clock, X } from "lucide-react";
 import { OrderActions } from "./components/OrderActions";
 import { orderApi } from "@/services/orderApi";
 import { notify } from "@/lib/notify";
+import { hasPermission } from "@/lib/permissions";
+import { lensTypeLabel, priceGradeLabel } from "@/lib/terms";
+import { signedPower } from "@/lib/power";
 import "@/styles/veriwide.css";
 
 const TIMELINE_STAGES = [
@@ -22,21 +25,54 @@ const STAGE_INDEX = {
   CANCELLED: -1,
 };
 
+function formatProductRange(product) {
+  if (!product) return "";
+  if (product.range_label && String(product.range_label).trim()) {
+    return String(product.range_label).trim();
+  }
+  const minSph = product.min_sph;
+  const maxSph = product.max_sph;
+  if (minSph !== undefined && minSph !== null && maxSph !== undefined && maxSph !== null) {
+    const minCyl = product.min_cyl;
+    const maxCyl = product.max_cyl;
+    const sphPart = minSph === maxSph ? signedPower(minSph) : `${signedPower(minSph)} to ${signedPower(maxSph)}`;
+    let cylPart = "";
+    if (minCyl !== undefined && minCyl !== null && (minCyl !== 0 || (maxCyl !== undefined && maxCyl !== null && maxCyl !== 0))) {
+      cylPart = minCyl === maxCyl ? ` · CYL ${signedPower(minCyl)}` : ` · CYL ${signedPower(minCyl)} to ${signedPower(maxCyl)}`;
+    }
+    const minAdd = product.min_add;
+    const maxAdd = product.max_add;
+    let addPart = "";
+    if (minAdd !== undefined && minAdd !== null) {
+      addPart = minAdd === maxAdd ? ` · ADD ${signedPower(minAdd)}` : ` · ADD ${signedPower(minAdd)} to ${signedPower(maxAdd)}`;
+    }
+    return `SPH ${sphPart}${cylPart}${addPart}`;
+  }
+  return "";
+}
+
 function mapOrder(raw) {
   const customer = raw.customer_id || {};
   const placedByCust = raw.placed_by;
   const isOwner = !placedByCust || String(placedByCust._id) === String(customer._id);
+  const isAwaiting = raw.status === "AWAITING_STOCK";
 
   const items = (raw.items || []).map((it, i) => {
     const product = it.product_id || {};
     const boxLoc = Array.isArray(it.box_locations) ? it.box_locations.find(bl => bl.warehouse_location_id) : null;
     const whLoc = boxLoc?.warehouse_location_id;
+    const reqQty = it.requested_quantity || 0;
+    const shortQty = it.short_quantity || 0;
+    const availQty = it.available_quantity != null ? it.available_quantity : (isAwaiting && shortQty > 0 ? Math.max(0, reqQty - shortQty) : reqQty);
+
     return {
       id: i,
+      rawItemId: it._id,
       brand: product.brand || "—",
       lens_type: product.lens_type || "—",
       coating: product.coating || "—",
       index: product.index || "—",
+      range: formatProductRange(product),
       // Real orders don't record which eye a line item is for — only one power set exists per item.
       powers: {
         right: { sph: it.sph, cyl: it.cyl, axis: it.axis, add: it.add },
@@ -44,21 +80,30 @@ function mapOrder(raw) {
       },
       // requested_quantity / unit_price are always pieces / per piece; unit, unit_quantity and
       // unit_rate are what the customer ordered (older orders have none and were pieces).
-      qty: it.requested_quantity || 0,
+      qty: reqQty,
+      requestedQty: reqQty,
+      availableQty: availQty,
+      shortQty: shortQty,
+      isBackorder: !!it.is_backorder,
+      etaDate: it.eta_date || "",
+      stockNote: it.stock_note || "",
       unit: it.unit || "piece",
-      unitQty: it.unit_quantity ?? (it.requested_quantity || 0),
+      unitQty: it.unit_quantity ?? reqQty,
       unitPrice: it.unit_rate ?? (it.unit_price || 0),
-      total: (it.unit_price || 0) * (it.requested_quantity || 0),
+      total: (it.unit_price || 0) * reqQty,
       location: whLoc ? { floor: whLoc.floor, rack: whLoc.rack, box: whLoc.box_no } : null
     };
   });
 
   return {
     id: raw.order_number || raw._id,
+    dbId: raw._id,
     date: raw.createdAt ? Number(raw.createdAt) : Date.now(),
     status: raw.status,
     isUrgent: !!raw.is_urgent,
     trackingId: raw.tracking_number || "",
+    stockDecision: raw.stock_decision || "NONE",
+    isStockWait: !!raw.is_stock_wait,
     items,
     placedBy: {
       name: isOwner ? (customer.company_name || customer.name || "Owner") : (placedByCust.name || "Staff"),
@@ -67,7 +112,7 @@ function mapOrder(raw) {
     },
     customer: {
       name: customer.company_name || customer.name || "—",
-      tier: customer.pricing_tier || "—",
+      tier: priceGradeLabel(customer.pricing_tier),
       phone: customer.phone || "—",
       gst: customer.gst_no || "—",
     },
@@ -91,10 +136,16 @@ function mapOrder(raw) {
 }
 
 export function OrderDetails() {
+  // Warehouse, dispatch and customer care never see prices or money (manual section 4).
+  const seesMoney = hasPermission("VIEW_PRICES");
   const { id } = useParams({ strict: false });
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [expandedItem, setExpandedItem] = useState(null);
+  const [noteModalItem, setNoteModalItem] = useState(null);
+  const [etaInput, setEtaInput] = useState("");
+  const [noteInput, setNoteInput] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
 
   const fetchOrder = async () => {
     setLoading(true);
@@ -106,6 +157,32 @@ export function OrderDetails() {
       setOrder(null);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenNoteModal = (item) => {
+    setNoteModalItem(item);
+    setEtaInput(item.etaDate || "");
+    setNoteInput(item.stockNote || "");
+  };
+
+  const handleSaveStockNote = async (e) => {
+    e.preventDefault();
+    if (!noteModalItem) return;
+    setSavingNote(true);
+    try {
+      await orderApi.setItemStockNote(order.dbId || id, {
+        itemId: noteModalItem.rawItemId,
+        etaDate: etaInput,
+        stockNote: noteInput,
+      });
+      notify.success("Availability ETA / Note updated");
+      setNoteModalItem(null);
+      await fetchOrder();
+    } catch (err) {
+      notify.error(err.message || "Failed to update stock note");
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -191,6 +268,26 @@ export function OrderDetails() {
             </div>
           </div>
 
+          {/* Awaiting Stock Shortage Alert Banner (ONLY in AWAITING_STOCK) */}
+          {order.status === "AWAITING_STOCK" && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900 shadow-xs">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="text-amber-600 mt-0.5 shrink-0" size={20} />
+                <div>
+                  <div className="font-bold text-[14px]">Awaiting Stock — Lens Power Shortage</div>
+                  <p className="text-[12px] text-amber-800 mt-0.5">
+                    Some lens powers in this order are currently out of stock. You can add an estimated availability date (ETA) or note for the customer per unavailable power below.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-amber-200/70 text-amber-900 border border-amber-300">
+                  {order.stockDecision === "WAIT" ? "Customer Waiting" : "Pending Customer Decision"}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Ordered Items */}
           <div className="vw-card" style={{ padding: 0, overflow: 'hidden' }}>
             <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
@@ -205,9 +302,12 @@ export function OrderDetails() {
                     <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase">Product Details</th>
                     <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase">Right Eye (RE)</th>
                     <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase">Left Eye (LE)</th>
+                    {order.status === "AWAITING_STOCK" && (
+                      <th className="py-3 px-4 font-bold text-amber-700 text-[11px] uppercase">Stock Status & ETA</th>
+                    )}
                     <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase text-center">Qty</th>
-                    <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase text-right">Unit Price</th>
-                    <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase text-right">Total</th>
+                    {seesMoney && <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase text-right">Unit Price</th>}
+                    {seesMoney && <th className="py-3 px-4 font-bold text-slate-500 text-[11px] uppercase text-right">Total</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -220,8 +320,13 @@ export function OrderDetails() {
                       >
                         <td className="py-4 px-4">
                           <div className="font-bold text-slate-800">{item.brand}</div>
-                          <div className="text-[12px] text-slate-500">{item.lens_type} • {item.coating}</div>
+                          <div className="text-[12px] text-slate-500">{lensTypeLabel(item.lens_type)} • {item.coating}</div>
                           <div className="text-[11px] font-mono text-slate-400 mt-0.5">Index: {item.index}</div>
+                          {item.range && (
+                            <div className="text-[11px] font-mono text-slate-600 mt-1 bg-slate-100 border border-slate-200/80 px-1.5 py-0.5 rounded inline-block">
+                              Range: <span className="font-semibold text-slate-800">{item.range}</span>
+                            </div>
+                          )}
 
                           {item.patientName && (
                             <div className="mt-2 text-[10px] text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-sm inline-flex items-center gap-1 font-semibold uppercase tracking-wide">
@@ -245,16 +350,53 @@ export function OrderDetails() {
                             <div><span className="text-slate-400">ADD:</span> <span className="font-mono font-semibold">{item.powers.left.add || "-"}</span></div>
                           </div>
                         </td>
+                        {order.status === "AWAITING_STOCK" && (
+                          <td className="py-4 px-4 border-l border-slate-50">
+                            {item.shortQty > 0 || item.isBackorder ? (
+                              <div className="flex flex-col gap-1 items-start">
+                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                  Short: {item.shortQty} pcs (In Stock: {item.availableQty} pcs)
+                                </span>
+                                {item.etaDate && (
+                                  <div className="text-[11px] text-slate-600 mt-0.5">
+                                    <span className="text-slate-400 font-normal">ETA:</span> <span className="font-semibold text-slate-800">{item.etaDate}</span>
+                                  </div>
+                                )}
+                                {item.stockNote && (
+                                  <div className="text-[11px] text-slate-600 italic bg-slate-50 border border-slate-100 px-2 py-0.5 rounded max-w-[220px]">
+                                    &ldquo;{item.stockNote}&rdquo;
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenNoteModal(item);
+                                  }}
+                                  className="text-[11px] text-blue-600 hover:text-blue-800 hover:underline font-semibold mt-0.5"
+                                >
+                                  {item.etaDate || item.stockNote ? "Edit Note / ETA" : "+ Add Note / ETA"}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                In Stock ({item.availableQty} pcs)
+                              </span>
+                            )}
+                          </td>
+                        )}
                         <td className="py-4 px-4 text-center font-bold text-slate-700">
                           {item.unitQty} {item.unit === "pair" ? (item.unitQty === 1 ? "pair" : "pairs") : "pcs"}
                           {item.unit === "pair" && <div className="text-[11px] font-normal text-slate-400">= {item.qty} pcs</div>}
                         </td>
-                        <td className="py-4 px-4 text-right text-slate-600 font-mono">₹{item.unitPrice}<span className="text-[11px] text-slate-400">/{item.unit === "pair" ? "pair" : "pc"}</span></td>
-                        <td className="py-4 px-4 text-right font-bold text-slate-800 text-[14px]">₹{item.total.toLocaleString()}</td>
+                        {seesMoney && <td className="py-4 px-4 text-right text-slate-600 font-mono">₹{item.unitPrice}<span className="text-[11px] text-slate-400">/{item.unit === "pair" ? "pair" : "pc"}</span></td>}
+                        {seesMoney && <td className="py-4 px-4 text-right font-bold text-slate-800 text-[14px]">₹{item.total.toLocaleString()}</td>}
                       </tr>
                       {expandedItem === item.id && (
                         <tr>
-                          <td colSpan={6} className="bg-amber-50/50 border-t-0 border-b border-slate-100 py-3 px-4">
+                          <td colSpan={order.status === "AWAITING_STOCK" ? (seesMoney ? 7 : 5) : (seesMoney ? 6 : 4)} className="bg-amber-50/50 border-t-0 border-b border-slate-100 py-3 px-4">
                             <div className="flex items-center gap-4 text-[12px]">
                               <div className="flex items-center gap-2 text-amber-800 font-bold">
                                 <MapPin size={14} className="text-amber-600" />
@@ -293,7 +435,8 @@ export function OrderDetails() {
         {/* Right Column: Customer & Summary */}
         <div className="flex flex-col gap-4">
 
-          {/* Order Summary */}
+          {/* Order Summary (not shown to staff who never see money) */}
+          {seesMoney && (
           <div className="vw-card bg-slate-50/50 p-3">
             <h3 className="font-bold text-slate-800 text-[15px] mb-4 flex items-center gap-2"><Receipt size={16} /> Bill Summary</h3>
             <div className="flex flex-col gap-3 text-[13px]">
@@ -331,6 +474,7 @@ export function OrderDetails() {
               <p className="text-[10px] text-slate-400 text-right mt-[-4px]">Deducted from Credit Limit</p>
             </div>
           </div>
+          )}
 
           {/* Placed By Info */}
           <div className="vw-card p-3">
@@ -369,6 +513,75 @@ export function OrderDetails() {
 
         </div>
       </div>
+
+      {/* Stock Shortage ETA & Note Modal */}
+      {noteModalItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 border border-slate-200 relative animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Set Stock ETA & Availability Note</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {noteModalItem.brand} • SPH: {noteModalItem.powers.right.sph || "-"}, CYL: {noteModalItem.powers.right.cyl || "-"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoteModalItem(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveStockNote} className="mt-4 flex flex-col gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Expected Availability Date (ETA)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. 28 Nov 2026 or Next Friday"
+                  value={etaInput}
+                  onChange={(e) => setEtaInput(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Availability Note for Customer
+                </label>
+                <textarea
+                  rows={3}
+                  placeholder="e.g. Shipment dispatched from factory, expected in 2 days."
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setNoteModalItem(null)}
+                  className="vw-btn-secondary px-4 py-2 text-xs font-semibold"
+                  disabled={savingNote}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="vw-btn-primary px-4 py-2 text-xs font-semibold flex items-center gap-1.5"
+                  disabled={savingNote}
+                >
+                  {savingNote ? "Saving..." : "Save Note / ETA"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </>
   );
 }

@@ -2,7 +2,7 @@ import { AlertTriangle, HelpCircle } from "lucide-react";
 
 // Presentational popup used by the useConfirm() hook — a proper Accept/Reject modal in place
 // of the native window.confirm(), styled consistently with the rest of the app's modals.
-export function ConfirmDialog({ title, message, acceptLabel = "Confirm", rejectLabel = "Cancel", danger = false, onAccept, onReject }) {
+export function ConfirmDialog({ title, message, acceptLabel = "Confirm", rejectLabel = "No, keep it", danger = false, onAccept, onReject }) {
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[60] flex items-center justify-center p-4" onClick={onReject}>
       <div className="bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden" onClick={e => e.stopPropagation()}>

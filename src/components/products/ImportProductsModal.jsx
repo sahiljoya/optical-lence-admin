@@ -179,8 +179,9 @@ export function ImportProductsModal({ isOpen, onClose, onSuccess }) {
             <span className="font-bold text-slate-700">Strict Validation Rules:</span>
             <ul className="list-disc list-inside space-y-0.5 text-slate-500">
               <li>
-                <strong className="text-slate-700">Compulsory Tiers:</strong> Courier Price, Stock A
-                Price, Stock A+ Price, and Stock Platinum Price are mandatory.
+                <strong className="text-slate-700">Compulsory prices:</strong> Courier Price (Retailer), Stock A
+                Price (Small wholesaler), Stock A+ Price (Medium wholesaler) and Stock Platinum Price (Big
+                wholesaler) are mandatory. Keep these column names in the file.
               </li>
               <li>
                 <strong className="text-slate-700">Strict Specs:</strong> Index, Dia (mm), Base,

@@ -12,6 +12,8 @@ import { NegotiatedPriceForm } from "@/components/customers/NegotiatedPriceForm"
 import { userService } from "@/services/userService";
 import { StatusPill } from "@/components/common/StatusPill";
 import { notify } from "@/lib/notify";
+import { PAYMENT_GRADES, PRICE_GRADES, priceGradeLabel } from "@/lib/terms";
+import { AllowedGradesPicker, allowedGradesText } from "@/components/customers/AllowedGradesPicker";
 import { hasPermission } from "@/lib/permissions";
 import { getItem } from "@/services/storage";
 import { useConfirm } from "@/hooks/useConfirm";
@@ -20,6 +22,7 @@ import {
   AreaChart, Area
 } from "recharts";
 import "@/styles/veriwide.css";
+import { formatPower as formatPowerText } from "@/lib/power";
 
 const ACCOUNT_STATUS_STYLES = {
   Hold: "bg-rose-50 text-rose-700 border-rose-200",
@@ -41,6 +44,8 @@ export function CustomerDetails() {
   const adminUser = getItem("admin_user");
   const userRole = adminUser?.role?.name?.toLowerCase() || "";
   const isOwner = userRole === "admin";
+  // Customer care never sees money (manual section 4).
+  const seesMoney = hasPermission("VIEW_PRICES");
   const isAccounts = userRole === "accounts";
 
   const [data, setData] = useState(null);
@@ -97,8 +102,8 @@ export function CustomerDetails() {
     pricing_tier: "stock_a",
     credit_limit: 0,
     payment_term: "cash",
-    stock_grade: "",
-    payment_grade: "Normal",
+    allowed_stock_grades: [],
+    payment_grade: "Good",
     assigned_salesperson: "",
     preferred_courier: "",
     account_status: "Credit"
@@ -401,8 +406,8 @@ export function CustomerDetails() {
       pricing_tier: data.pricing_tier || "stock_a",
       credit_limit: data.credit_limit || 0,
       payment_term: data.payment_term || "cash",
-      stock_grade: data.stock_grade || "",
-      payment_grade: data.payment_grade || "Normal",
+      allowed_stock_grades: data.allowed_stock_grades || [],
+      payment_grade: data.payment_grade || "Good",
       assigned_salesperson: data.assigned_salesperson?._id || data.assigned_salesperson || "",
       preferred_courier: data.preferred_courier || "",
       account_status: data.account_status || "Credit"
@@ -839,9 +844,9 @@ export function CustomerDetails() {
           </div>
           <div className="h-px sm:h-10 w-full sm:w-px bg-slate-200"></div>
           <div className="flex flex-col">
-            <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Credit Limit</span>
-            <span className="text-lg font-bold text-slate-800">₹{data.credit_limit?.toLocaleString() || "0"}</span>
-            <span className="text-[11px] text-slate-500 mt-0.5">Tier: <strong className="uppercase text-blue-600 font-semibold">{data.pricing_tier}</strong></span>
+            {seesMoney && <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Credit Limit</span>}
+            {seesMoney && <span className="text-lg font-bold text-slate-800">₹{data.credit_limit?.toLocaleString() || "0"}</span>}
+            <span className="text-[11px] text-slate-500 mt-0.5">Price grade: <strong className="text-blue-600 font-semibold">{priceGradeLabel(data.pricing_tier)}</strong></span>
           </div>
         </div>
       </div>
@@ -972,9 +977,9 @@ export function CustomerDetails() {
               </div>
               <div className="flex items-center justify-between pt-4 border-t border-slate-100">
                 <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Pricing Tier</span>
-                  <span className="font-bold text-blue-700 px-2.5 py-1 bg-blue-50 border border-blue-100 rounded-md uppercase text-[11px] tracking-wide">
-                    {data.pricing_tier ? data.pricing_tier.replace(/_/g, " ") : "N/A"}
+                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Price grade</span>
+                  <span className="font-bold text-blue-700 px-2.5 py-1 bg-blue-50 border border-blue-100 rounded-md text-[11px] tracking-wide">
+                    {priceGradeLabel(data.pricing_tier)}
                   </span>
                 </div>
                 <div className="text-right">
@@ -984,9 +989,9 @@ export function CustomerDetails() {
               </div>
               <div className="flex items-center justify-between pt-4 border-t border-slate-100">
                 <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Stock Grading</span>
-                  <span className="font-bold text-slate-700 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-md uppercase text-[11px] tracking-wide">
-                    {data.stock_grade || "Not Graded"}
+                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Stock grades allowed</span>
+                  <span className="font-bold text-slate-700 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-md text-[11px] tracking-wide">
+                    {allowedGradesText(data.allowed_stock_grades)}
                   </span>
                 </div>
                 <div className="text-right">
@@ -994,9 +999,10 @@ export function CustomerDetails() {
                   <span className={`font-bold px-2.5 py-1 border rounded-md uppercase text-[11px] tracking-wide ${
                     data.payment_grade === "Defaulter" ? "bg-rose-50 text-rose-700 border-rose-200" :
                     data.payment_grade === "Risky" ? "bg-amber-50 text-amber-700 border-amber-200" :
+                    data.payment_grade === "Slow" ? "bg-yellow-50 text-yellow-700 border-yellow-200" :
                     "bg-emerald-50 text-emerald-700 border-emerald-200"
                   }`}>
-                    {data.payment_grade || "Normal"}
+                    {data.payment_grade || "Good"}
                   </span>
                 </div>
               </div>
@@ -1251,7 +1257,8 @@ export function CustomerDetails() {
         {/* RIGHT COLUMN: Interactive Data (Span 8) */}
         <div className="lg:col-span-8 space-y-6">
           
-          {/* Charts Row */}
+          {/* Charts Row (money: not for staff who never see it) */}
+          {seesMoney && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white rounded-xl border border-border shadow-sm p-5 h-72 flex flex-col">
               <h3 className="text-[13px] font-bold text-slate-800 mb-4">Order Volume (6 Months)</h3>
@@ -1313,6 +1320,7 @@ export function CustomerDetails() {
               </div>
             </div>
           </div>
+          )}
 
           {/* Active Cart & Recent Orders Row */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1336,7 +1344,7 @@ export function CustomerDetails() {
                       <div className="font-semibold text-[13px] text-slate-800">
                         {[item.product_id?.brand, item.product_id?.index, item.product_id?.base, item.product_id?.coating].filter(Boolean).join(" ") || "Product"}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-1">SPH {item.sph} / CYL {item.cyl}{item.axis != null ? ` / AXIS ${item.axis}` : ""}{item.add != null ? ` / ADD ${item.add}` : ""}</div>
+                      <div className="text-[11px] text-slate-500 mt-1">{formatPowerText(item)}</div>
                       {item.added_by && (item.added_by._id?.toString() !== id?.toString()) && (
                         <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-sm px-1.5 py-0.5 inline-block mt-1.5 font-semibold uppercase tracking-wide">
                           Added by: {item.added_by.name}
@@ -1344,7 +1352,7 @@ export function CustomerDetails() {
                       )}
                     </div>
                     <div className="text-right">
-                      <div className="font-bold text-[14px] text-slate-900">₹{item.unit_price}</div>
+                      {seesMoney && <div className="font-bold text-[14px] text-slate-900">₹{item.unit_price}</div>}
                       <div className="text-[11px] font-medium text-slate-500">Qty: {item.quantity}</div>
                     </div>
                   </div>
@@ -1370,7 +1378,7 @@ export function CustomerDetails() {
                       <div className="text-[11px] text-slate-500 mt-1">{new Date(ord.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })} • <span className="font-medium text-slate-700">{ord.items?.length || 0} items</span></div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold text-[13px] text-slate-900">₹{ord.total_amount?.toLocaleString()}</div>
+                      {seesMoney && <div className="font-bold text-[13px] text-slate-900">₹{ord.total_amount?.toLocaleString()}</div>}
                       <div className="text-[11px] text-emerald-600 font-semibold mt-1 bg-emerald-50 px-1.5 py-0.5 rounded-sm inline-block">{ord.status}</div>
                     </div>
                   </div>
@@ -1382,6 +1390,9 @@ export function CustomerDetails() {
 
           </div>
 
+          {/* Prices, credit limit and discount requests: money, not for staff who never see it */}
+          {seesMoney && (
+          <>
           {/* Section: Special Negotiated Pricing (Floor-Protected Sub-List) */}
           <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
             <div className="p-5 border-b border-border bg-slate-50/50">
@@ -1391,11 +1402,9 @@ export function CustomerDetails() {
                     <Tag size={16} className="text-blue-600"/> Special Negotiated Pricing (Sub-List)
                   </h3>
                   <p className="text-[12px] text-slate-500 mt-0.5">
-                    {isOwner 
-                      ? "Directly set custom lens rates for this retailer. Rates cannot be lower than the product floor price."
-                      : isAccounts 
-                      ? "Submit custom lens rates for Owner approval. Rates cannot be lower than the product floor price."
-                      : "Request custom lens rates with commitment note for Accounts/Owner approval."}
+                    {isOwner || isAccounts
+                      ? "Directly set custom lens rates for this shop. Rates cannot be lower than the product floor price."
+                      : "Request custom lens rates with a commitment note for Accounts approval."}
                   </p>
                 </div>
               </div>
@@ -1447,7 +1456,7 @@ export function CustomerDetails() {
                   }) : (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-slate-500 text-[13px]">
-                        No special negotiated prices pinned for this retailer. (Customer buys at standard <strong className="uppercase">{data.pricing_tier}</strong> tier rates).
+                        No special negotiated prices pinned for this retailer. (Customer buys at the standard <strong>{priceGradeLabel(data.pricing_tier)}</strong> price list).
                       </td>
                     </tr>
                   )}
@@ -1617,6 +1626,8 @@ export function CustomerDetails() {
               </table>
             </div>
           </div>
+          </>
+          )}
 
           {/* Sub Customers Table (Staff) */}
           <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
@@ -1814,12 +1825,9 @@ export function CustomerDetails() {
                 <h4 className="text-[12px] font-bold text-slate-400 uppercase tracking-wider mb-3">4. Commercial & Sales Governance</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">Pricing Tier</label>
+                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">Price grade</label>
                     <select value={editForm.pricing_tier} onChange={e => setEditForm({...editForm, pricing_tier: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-white focus:outline-none focus:border-blue-500">
-                      <option value="courier">Courier (Standard Retail)</option>
-                      <option value="stock_a">Stock A (Tier 1)</option>
-                      <option value="stock_a_plus">Stock A+ (Tier 2)</option>
-                      <option value="stock_platinum">Platinum (VIP Discount)</option>
+                      {PRICE_GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                     </select>
                   </div>
                   <div>
@@ -1851,25 +1859,14 @@ export function CustomerDetails() {
                     <label className="block text-[12px] font-semibold text-slate-700 mb-1">Preferred Courier</label>
                     <input value={editForm.preferred_courier} onChange={e => setEditForm({...editForm, preferred_courier: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-slate-50/50 focus:bg-white focus:outline-none focus:border-blue-500" placeholder="e.g. DTDC, Blue Dart, Delivery" />
                   </div>
-                  <div>
-                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">Stock Grading</label>
-                    <select value={editForm.stock_grade} onChange={e => setEditForm({...editForm, stock_grade: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-white focus:outline-none focus:border-blue-500">
-                      <option value="">-- Not Graded --</option>
-                      <option value="Very Big">Very Big</option>
-                      <option value="Big">Big</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Small">Small</option>
-                      <option value="Very Small">Very Small</option>
-                      <option value="Big Retailer">Big Retailer</option>
-                      <option value="Small Retailer">Small Retailer</option>
-                    </select>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">Stock grades the shop may order</label>
+                    <AllowedGradesPicker value={editForm.allowed_stock_grades} onChange={(list) => setEditForm({ ...editForm, allowed_stock_grades: list })} />
                   </div>
                   <div>
                     <label className="block text-[12px] font-semibold text-slate-700 mb-1">Payment Grading</label>
                     <select value={editForm.payment_grade} onChange={e => setEditForm({...editForm, payment_grade: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-white focus:outline-none focus:border-blue-500">
-                      <option value="Normal">Normal</option>
-                      <option value="Risky">Risky</option>
-                      <option value="Defaulter">Defaulter</option>
+                      {PAYMENT_GRADES.map((g) => <option key={g} value={g}>{g}</option>)}
                     </select>
                   </div>
                 </div>

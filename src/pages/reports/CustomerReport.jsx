@@ -3,6 +3,7 @@ import { ArrowLeft, Edit, TrendingUp, IndianRupee, ShoppingBag, Settings, Downlo
 import { Link, useParams } from "@tanstack/react-router";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from "recharts";
 import { notify } from "@/lib/notify";
+import { priceGradeLabel } from "@/lib/terms";
 import { hasPermission } from "@/lib/permissions";
 import { getItem } from "@/services/storage";
 import { useConfirm } from "@/hooks/useConfirm";
@@ -11,8 +12,8 @@ import { customerService } from "@/services/customerService";
 import { NegotiatedPriceForm, getNegotiatedPriceMode, productLabel } from "@/components/customers/NegotiatedPriceForm";
 import { CustomerHistoryTabs } from "@/components/customers/CustomerHistoryTabs";
 import "@/styles/veriwide.css";
+import { inr } from "@/lib/format";
 
-const inr = (n) => "₹" + Math.round(n || 0).toLocaleString("en-IN");
 
 export function CustomerReport() {
   const { customerId } = useParams({ from: '/_admin/reports/$customerId' });
@@ -338,7 +339,7 @@ export function CustomerReport() {
             </div>
             <div className="flex justify-between py-2">
               <span className="text-slate-500">Stock grade / Payment grade</span>
-              <span className={`font-bold ${customer.paymentGrade && customer.paymentGrade !== "Normal" ? "text-rose-600" : "text-slate-800"}`}>{customer.stockGrade || "Not set"} • {customer.paymentGrade || "Normal"}</span>
+              <span className={`font-bold ${customer.paymentGrade && customer.paymentGrade !== "Good" ? "text-rose-600" : "text-slate-800"}`}>{customer.stockGrade || "Not set"} • {customer.paymentGrade || "Good"}</span>
             </div>
             <div className="flex justify-between py-2">
               <span className="text-slate-500">Returns (last 12 months)</span>
@@ -389,7 +390,7 @@ export function CustomerReport() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {!loadingPrices && negotiatedPrices.length === 0 && (
-                <tr><td colSpan={5} className="px-5 py-6 text-center text-slate-400 text-[13px]">No negotiated pricing set for this customer (standard <strong className="uppercase">{customer.pricingTier}</strong> tier rates apply).</td></tr>
+                <tr><td colSpan={5} className="px-5 py-6 text-center text-slate-400 text-[13px]">No negotiated pricing set for this customer (the standard <strong>{priceGradeLabel(customer.pricingTier)}</strong> price list applies).</td></tr>
               )}
               {negotiatedPrices.map((p) => {
                 const prod = p.product_id || {};

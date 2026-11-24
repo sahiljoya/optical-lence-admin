@@ -1,999 +1,421 @@
+// Owner and Accounts dashboard (manual section 6.1): a bird's-eye view of the business. Every box
+// can be clicked. All figures come from GET /admin/dashboard/stats?period= (IST, no cancelled
+// orders, the user's business only; money only for those allowed to see it).
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import {
-  ChevronRight,
-  CreditCard,
-  UserPlus,
-  Receipt,
-  TrendingUp,
-  Send,
-  Users,
-  Clock,
-  AlertCircle,
-  Calendar,
+  BarChart3, Package, Tag, Truck, Star, Wallet, CreditCard, ChevronRight, Plus, ListChecks, ArrowRightLeft, Clock,
+  AlertTriangle, PlayCircle, CheckCircle2, Trophy, ShoppingCart, Receipt, UserPlus, Scale, Search, Loader2, ArrowLeft, Briefcase,
 } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ChartsRow } from "./components/Charts";
-import { ArrowUp, ArrowDown } from "lucide-react";
-import { BarChart3, Package, Tag, Truck, Trophy, Wallet, CheckCircle2 } from "lucide-react";
-import { StatusPill } from "@/components/common/StatusPill";
-import { getItem } from "@/services/storage";
 import { dashboardService } from "@/services/dashboardService";
-import { orderApi } from "@/services/orderApi";
-import { customerService } from "@/services/customerService";
-import { billingService } from "@/services/billingService";
 import { hasPermission } from "@/lib/permissions";
+import { inr, inrShort, num } from "@/lib/format";
+import { roleLabel, businessLabel, currentUser, isWorkHomeUser } from "@/lib/roles";
+import { notify } from "@/lib/notify";
+import { TrendChart, BarsChart, Donut } from "./components/Charts";
+import { PERIOD_OPTIONS, TYPE_OPTIONS, OrderBadge, Delta, Spark, CardHead, pctChange, dmy, timeAgo } from "./parts";
 
-const ICONS = { BarChart3, Package, Tag, Truck, Trophy, Wallet, CheckCircle2 };
+const selectCls = "h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer";
 
-const MONTH_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const MONTH_LONG = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-const inr = (n) => "₹" + Math.round(n || 0).toLocaleString("en-IN");
-const inrLakh = (n) => "₹" + ((n || 0) / 100000).toFixed(1) + " L";
-const pctDelta = (curr, prev) => (prev ? ((curr - prev) / prev) * 100 : null);
-
-function CardHead({ icon, title, note, right }) {
+// One widget. `to` opens its detail; `type` adds the All / Parcel / Stock choice (kept per widget).
+function Tile({ tone, icon: Icon, label, value, delta, sub, spark, to, params, search, type, onType }) {
+  const navigate = useNavigate();
+  const open = () => to && navigate({ to, params, search });
   return (
-    <div className="flex items-center gap-2 mb-2.5 sm:mb-3">
-      {icon && (
-        <span
-          className="grid place-items-center rounded-lg shrink-0 w-6 h-6 sm:w-7 sm:h-7"
-          style={{ background: "var(--primary-tint)", color: "var(--primary-pressed)" }}
-        >
-          {icon}
-        </span>
-      )}
-      <span className="text-xs sm:text-sm md:text-[15px] font-semibold text-slate-800">
-        {title}
-      </span>
-      {note && <span className="text-[10px] sm:text-xs text-slate-400 font-normal">({note})</span>}
-      <div className="ml-auto flex items-center">{right}</div>
-    </div>
-  );
-}
-
-function Spark({ data, color }) {
-  if (!data || data.length < 2) return null;
-  const w = 90,
-    h = 28,
-    max = Math.max(...data),
-    min = Math.min(...data);
-  const pts = data.map((v, i) => [
-    (i / (data.length - 1)) * w,
-    h - 2 - ((v - min) / (max - min || 1)) * (h - 6),
-  ]);
-  const line = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
-  return (
-    <svg
-      width={w}
-      height={h}
-      className="absolute pointer-events-none opacity-70"
-      style={{ right: 8, bottom: 8 }}
+    <div
+      role={to ? "link" : undefined}
+      tabIndex={to ? 0 : undefined}
+      onClick={open}
+      onKeyDown={(e) => { if (to && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } }}
+      className={`vw-tile ${to ? "cursor-pointer" : ""}`}
+      style={{ background: `var(--t-${tone}-bg)` }}
+      aria-label={to ? `${label}: open details` : undefined}
     >
-      <path d={`${line} L${w},${h} L0,${h} Z`} style={{ fill: color, opacity: 0.2 }} />
-      <path d={line} fill="none" strokeWidth={2} style={{ stroke: color, opacity: 0.7 }} />
-    </svg>
-  );
-}
-
-function Kpis({ kpis }) {
-  const colClass =
-    kpis.length <= 3
-      ? "grid-cols-1 sm:grid-cols-2 md:grid-cols-3"
-      : "grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6";
-
-  return (
-    <div className={`grid gap-2.5 sm:gap-3 ${colClass}`}>
-      {kpis.map((k) => {
-        const I = ICONS[k.icon];
-        const color = `var(--t-${k.theme}-ic)`;
-        return (
-          <div key={k.label} className="vw-tile" style={{ background: `var(--t-${k.theme}-bg)` }}>
-            <div className="flex gap-2 sm:gap-3">
-              <span
-                className="grid place-items-center shrink-0 w-8 h-8 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl"
-                style={{ background: color, color: "var(--on-primary)" }}
-              >
-                <I size={16} className="sm:w-[22px] sm:h-[22px]" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div
-                  className="text-[10px] sm:text-[11px] md:text-xs text-slate-500 font-medium truncate"
-                  title={k.label}
-                >
-                  {k.label}
-                </div>
-                <div
-                  className={`truncate font-bold tracking-tight text-slate-800 leading-tight mt-0.5 ${
-                    k.value.length > 10
-                      ? "text-xs sm:text-sm md:text-base lg:text-lg"
-                      : k.value.length > 6
-                        ? "text-sm sm:text-base md:text-lg lg:text-xl"
-                        : "text-base sm:text-lg md:text-xl lg:text-2xl"
-                  }`}
-                  title={k.value}
-                >
-                  {k.value}
-                </div>
-              </div>
-            </div>
-            <div className="mt-1.5 sm:mt-2 text-xs relative z-10 flex items-center justify-between gap-1">
-              {"sub" in k ? (
-                <span
-                  className="font-semibold text-slate-500 truncate text-[9px] sm:text-[10px] md:text-xs"
-                  title={k.sub}
-                >
-                  {k.sub}
-                </span>
-              ) : (
-                <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
-                  <span
-                    className="inline-flex items-center gap-0.5 text-[10px] sm:text-[11px] md:text-xs font-semibold"
-                    style={{ color: k.good ? "var(--up)" : "var(--down)" }}
-                  >
-                    {k.dir === "up" ? (
-                      <ArrowUp size={11} className="sm:w-3 sm:h-3" />
-                    ) : (
-                      <ArrowDown size={11} className="sm:w-3 sm:h-3" />
-                    )}
-                    {k.delta}
-                  </span>
-                  <span className="text-[8px] sm:text-[9px] md:text-[11px] text-slate-400 font-normal">
-                    vs last mo
-                  </span>
-                </div>
-              )}
-            </div>
-            <Spark data={k.spark} color={color} />
-          </div>
-        );
-      })}
+      <div className="flex gap-3">
+        <span className="grid place-items-center shrink-0 w-11 h-11 rounded-xl" style={{ background: `var(--t-${tone}-ic)`, color: "var(--on-primary)" }}>
+          <Icon size={20} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="text-[12px] text-slate-500 font-medium truncate">{label}</div>
+          <div className={`font-bold tracking-tight text-slate-800 leading-tight truncate ${String(value).length > 9 ? "text-[17px]" : "text-[22px]"}`} title={String(value)}>{value}</div>
+          {onType && (
+            <select
+              value={type}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onChange={(e) => onType(e.target.value)}
+              className="mt-1 h-7 rounded-md border border-slate-200 bg-white/90 px-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer"
+              aria-label={`${label}: show all orders, Parcel or Stock`}
+            >
+              {TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+      <div className="mt-2 flex items-end justify-between gap-2">
+        <div className="min-w-0">
+          {delta}
+          <div className="text-[11px] text-slate-500 leading-tight">{sub}</div>
+        </div>
+        <Spark data={spark} color={`var(--t-${tone}-ic)`} />
+      </div>
     </div>
   );
 }
 
-export function Dashboard() {
-  const user = getItem("admin_user");
-  const canViewReports = hasPermission("VIEW_REPORTS");
-  const canViewBilling = hasPermission("VIEW_BILLING");
-  const canApproveCredit = hasPermission("APPROVE_CREDIT_LIMIT");
-  const canApproveCustomer = hasPermission("APPROVE_CUSTOMER");
-  const canCreateCustomer = hasPermission("CREATE_CUSTOMER");
-  const canManageDispatch = hasPermission("MANAGE_DISPATCH");
-  const canViewInventory = hasPermission("VIEW_INVENTORY");
-  const canPlaceOrder = hasPermission("PLACE_ORDER");
-
-  const [range, setRange] = useState("this-month");
+export function Dashboard({ initialPeriod = "month" }) {
+  const user = currentUser();
+  const [period, setPeriod] = useState(initialPeriod);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState(null);
-  const [pickQueueCount, setPickQueueCount] = useState(0);
-  const [ordersTodayCount, setOrdersTodayCount] = useState(0);
-  const [billingAccounts, setBillingAccounts] = useState([]);
-  const [limitQueueCount, setLimitQueueCount] = useState(0);
-  const [monthsWindow, setMonthsWindow] = useState([]);
+  const [types, setTypes] = useState({ orders: "", aov: "", dispatch: "" });
+  const [metric, setMetric] = useState("value");
+
+  const canOrder = hasPermission("PLACE_ORDER");
+  const workUser = isWorkHomeUser();
 
   useEffect(() => {
-    let cancelled = false;
+    let alive = true;
+    setLoading(true);
+    dashboardService
+      .getStats(period)
+      .then((res) => { if (alive) setData(res.data || null); })
+      .catch((err) => { if (alive) notify.error(err.message || "Could not load the dashboard."); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [period]);
 
-    async function load() {
-      setLoading(true);
-      const now = new Date();
-      const months = [];
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        months.push({
-          monthNum: d.getMonth() + 1,
-          year: d.getFullYear(),
-          label: MONTH_SHORT[d.getMonth()],
-        });
-      }
+  const money = !!data?.canSeeSales;
+  const dues = data?.receivables;
+  const P = data?.period;
+  const vs = P ? `vs ${P.cmp}` : "";
+  const setType = (k) => (v) => setTypes((t) => ({ ...t, [k]: v }));
+  const detail = (kind) => ({ to: "/dashboard/$kind", params: { kind }, search: { period, type: types[kind] || undefined } });
 
-      // 1. Only query monthly revenue by day if user has VIEW_REPORTS permission
-      const revenuePromises = canViewReports
-        ? months.map((m) => dashboardService.getRevenueOrdersByDay(m.monthNum, m.year))
-        : [];
+  const months24 = useMemo(() => (data?.months || []).slice(0, 24), [data]);
+  const yoy = useMemo(() => {
+    if (months24.length < 24) return null;
+    const key = metric === "value" && money ? "value" : "orders";
+    const last12 = months24.slice(12).reduce((s, m) => s + (m[key] || 0), 0);
+    const prev12 = months24.slice(0, 12).reduce((s, m) => s + (m[key] || 0), 0);
+    return prev12 ? ((last12 - prev12) / prev12) * 100 : null;
+  }, [months24, metric, money]);
 
-      // 2. Only query billing accounts if user has VIEW_BILLING permission
-      const billingPromise = canViewBilling
-        ? billingService.getAccounts()
-        : Promise.resolve({ data: [] });
+  if (!data) {
+    return (
+      <div className="vw-card p-10 flex items-center justify-center gap-2 text-slate-500 text-[13px]">
+        {loading ? <><Loader2 size={16} className="animate-spin" /> Loading the dashboard…</> : "Could not load the dashboard."}
+      </div>
+    );
+  }
 
-      // 3. Only query credit limit queue if user has credit approval or billing permission
-      const limitPromise =
-        canApproveCredit || canViewBilling
-          ? customerService.getLimitIncreaseQueue()
-          : Promise.resolve({ data: [] });
+  const tile = (k) => data.tiles[types[k] || "all"];
+  const disp = data.dispatch[types.dispatch || "all"];
+  const lensTotal = data.lens.reduce((s, l) => s + (money ? l.value : l.pieces), 0);
+  const topLens = data.lens.slice().sort((a, b) => (money ? b.value - a.value : b.pieces - a.pieces))[0];
+  const online = data.header.shopsOnline;
 
-      const results = await Promise.allSettled([
-        dashboardService.getStats(),
-        orderApi.getPickQueue(),
-        orderApi.getRecentOrders(),
-        billingPromise,
-        limitPromise,
-        ...revenuePromises,
-      ]);
-      if (cancelled) return;
+  const tiles = [
+    money && (
+      <Tile key="sales" tone="blue" icon={BarChart3} label="Total sales" value={inrShort(data.tiles.all.cur.value)}
+        delta={<Delta value={pctChange(data.tiles.all.cur.value, data.tiles.all.prev.value)} />} sub={vs}
+        spark={data.tiles.all.spark.v} to="/reports" />
+    ),
+    <Tile key="orders" tone="green" icon={Package} label="Total orders" value={num(tile("orders").cur.n)}
+      delta={<Delta value={pctChange(tile("orders").cur.n, tile("orders").prev.n)} />} sub={vs}
+      spark={tile("orders").spark.n} {...detail("orders")} type={types.orders} onType={setType("orders")} />,
+    money && (
+      <Tile key="aov" tone="purple" icon={Tag} label="Avg order value" value={inr(tile("aov").cur.aov)}
+        delta={<Delta value={pctChange(tile("aov").cur.aov, tile("aov").prev.aov)} />} sub={vs}
+        spark={tile("aov").spark.aov} {...detail("aov")} type={types.aov} onType={setType("aov")} />
+    ),
+    <Tile key="dispatch" tone="orange" icon={Truck} label="Pending dispatch" value={num(disp.count)}
+      delta={disp.late ? <span className="text-[12px] font-semibold" style={{ color: "var(--down)" }}>{disp.late} late</span> : <span className="text-[12px] font-semibold text-slate-500">{disp.packed} packed</span>}
+      sub={types.dispatch === "parcel" ? "must go out the same day" : types.dispatch === "bulk" ? "can go in 1 to 2 days" : disp.late ? "past their time" : "waiting to go out"}
+      {...detail("dispatch")} type={types.dispatch} onType={setType("dispatch")} />,
+    <Tile key="lens" tone="teal" icon={Star} label="Top lens type" value={topLens ? topLens.type : "—"}
+      delta={<span className="text-[12px] font-semibold text-slate-500">{topLens && lensTotal ? Math.round(((money ? topLens.value : topLens.pieces) / lensTotal) * 100) : 0}%</span>}
+      sub={money ? "of sales" : "of pieces"} spark={data.tiles.all.spark.n} to={money ? "/reports" : undefined} />,
+    dues && money && (
+      <Tile key="outstanding" tone="pink" icon={Wallet} label="Outstanding" value={inrShort(dues.outstanding)}
+        delta={<span className="text-[12px] font-semibold" style={{ color: dues.overdue60 ? "var(--down)" : "var(--up)" }}>{inrShort(dues.overdue60)}</span>}
+        sub="over 60 days" spark={[...dues.ageing].reverse()} to="/billing" search={{ tab: "dues" }} />
+    ),
+  ].filter(Boolean);
 
-      const [statsRes, pickRes, recentRes, billingRes, limitRes, ...monthRes] = results;
+  const trendData = months24.map((m) => ({ label: m.label, value: metric === "value" && money ? m.value : m.orders }));
+  const fmtTrend = metric === "value" && money ? (v) => inr(v) : (v) => `${num(Math.round(v))} orders`;
+  const shortTrend = metric === "value" && money ? (v) => inrShort(v) : (v) => num(Math.round(v));
+  const months13 = (data.months || []).slice(-13).map((m) => ({ label: m.current ? `${m.short}*` : m.short, value: m.orders, dim: m.current }));
+  const lensParts = data.lens.map((l) => ({ name: l.type, value: money ? l.value : l.pieces })).filter((p) => p.value > 0);
+  const pipeMax = Math.max(1, ...data.pipeline.map((p) => p.n));
+  const nowMonth = (data.months || []).slice(-1)[0];
 
-      setStats(statsRes.status === "fulfilled" ? statsRes.value.data : null);
-      setPickQueueCount(pickRes.status === "fulfilled" ? (pickRes.value.data || []).length : 0);
-      setBillingAccounts(
-        billingRes.status === "fulfilled"
-          ? Array.isArray(billingRes.value.data)
-            ? billingRes.value.data
-            : billingRes.value.data?.list || []
-          : [],
-      );
-      setLimitQueueCount(limitRes.status === "fulfilled" ? (limitRes.value.data || []).length : 0);
-
-      if (recentRes.status === "fulfilled") {
-        const todayStr = new Date().toDateString();
-        const count = (recentRes.value.data || []).filter(
-          (o) => new Date(Number(o.createdAt)).toDateString() === todayStr,
-        ).length;
-        setOrdersTodayCount(count);
-      }
-
-      let monthlyData = [];
-      if (canViewReports) {
-        monthlyData = months.map((m, idx) => {
-          const r = monthRes[idx];
-          const days = r && r.status === "fulfilled" ? r.value.data || [] : [];
-          const revenue = days.reduce((s, d) => s + (d.dailyTotalRevenue || 0), 0);
-          const orderCount = days.reduce((s, d) => s + (d.dailyOrderCount || 0), 0);
-          const lensTotals = {};
-          days.forEach((d) =>
-            (d.breakdown || []).forEach((b) => {
-              const key = b.lens_type || "Others";
-              lensTotals[key] = (lensTotals[key] || 0) + (b.totalRevenue || 0);
-            }),
-          );
-          return { ...m, revenue, orderCount, lensTotals };
-        });
-      }
-
-      setMonthsWindow(monthlyData);
-      setLoading(false);
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [canViewReports, canViewBilling, canApproveCredit]);
-
-  const curr = monthsWindow[6];
-  const prev = monthsWindow[5];
-
-  const salesAmount = useMemo(
-    () => monthsWindow.map((m) => ({ m: m.label, v: +((m.revenue || 0) / 100000).toFixed(1) })),
-    [monthsWindow],
-  );
-  const orderCounts = useMemo(
-    () => monthsWindow.slice(1).map((m) => ({ m: m.label, v: m.orderCount || 0 })),
-    [monthsWindow],
-  );
-  const orderCountsAlt = useMemo(
-    () => monthsWindow.slice(0, 6).map((m) => ({ m: m.label, v: m.orderCount || 0 })),
-    [monthsWindow],
-  );
-
-  const lensMixFor = (month) => {
-    if (!month) return [];
-    const total = Object.values(month.lensTotals || {}).reduce((s, v) => s + v, 0);
-    if (!total) return [];
-    return Object.entries(month.lensTotals).map(([name, v]) => ({
-      name,
-      v: Math.round((v / total) * 100),
-    }));
-  };
-  const lensMix = useMemo(() => lensMixFor(curr), [curr]);
-  const lensMixAlt = useMemo(() => lensMixFor(prev), [prev]);
-
-  // used_balance = debt actually owed; current_balance now means remaining available credit.
-  const accountsWithBalance = billingAccounts.filter((a) => (a.used_balance || 0) > 0);
-  const totalOutstanding = accountsWithBalance.reduce((s, a) => s + (a.used_balance || 0), 0);
-  const now = Date.now();
-  const SIXTY_DAYS = 60 * 24 * 60 * 60 * 1000;
-  const overdueAccounts = accountsWithBalance.filter(
-    (a) => !a.last_payment || now - new Date(a.last_payment).getTime() >= SIXTY_DAYS,
-  );
-  const overdueAmount = overdueAccounts.reduce((s, a) => s + (a.used_balance || 0), 0);
-  const paidAccounts = billingAccounts.filter((a) => a.last_payment);
-  const avgPaymentDays = paidAccounts.length
-    ? Math.round(
-        paidAccounts.reduce(
-          (s, a) => s + (now - new Date(a.last_payment).getTime()) / (24 * 60 * 60 * 1000),
-          0,
-        ) / paidAccounts.length,
-      )
-    : null;
-
-  const kpis = useMemo(() => {
-    const items = [];
-
-    // 1. Total Sales (MTD) - Financial (requires VIEW_REPORTS)
-    if (canViewReports && curr) {
-      const salesSpark = salesAmount.map((d) => d.v);
-      const salesDelta = pctDelta(curr.revenue, prev?.revenue);
-      items.push({
-        theme: "blue",
-        icon: "BarChart3",
-        label: "Total Sales (MTD)",
-        value: inrLakh(curr.revenue),
-        delta: salesDelta !== null ? `${Math.abs(salesDelta).toFixed(1)}%` : "—",
-        dir: (salesDelta ?? 0) >= 0 ? "up" : "down",
-        good: (salesDelta ?? 0) >= 0,
-        spark: salesSpark,
-      });
-    }
-
-    // 2. Total Orders - Operational (visible to all staff)
-    const ordersSpark = canViewReports ? monthsWindow.map((m) => m.orderCount || 0) : [];
-    const ordersDelta = canViewReports && curr ? pctDelta(curr.orderCount, prev?.orderCount) : null;
-    items.push({
-      theme: "green",
-      icon: "Package",
-      label: "Total Orders",
-      value: (stats?.kpis?.totalOrders ?? 0).toLocaleString("en-IN"),
-      delta:
-        canViewReports && ordersDelta !== null ? `${Math.abs(ordersDelta).toFixed(1)}%` : undefined,
-      dir: (ordersDelta ?? 0) >= 0 ? "up" : "down",
-      good: (ordersDelta ?? 0) >= 0,
-      sub: !canViewReports ? "All time orders" : undefined,
-      spark: canViewReports ? ordersSpark : undefined,
-    });
-
-    // 3. Avg Order Value - Financial (requires VIEW_REPORTS)
-    if (canViewReports && curr) {
-      const currAov = curr.orderCount ? curr.revenue / curr.orderCount : 0;
-      const prevAov = prev?.orderCount ? prev.revenue / prev.orderCount : 0;
-      const aovDelta = pctDelta(currAov, prevAov);
-      const avgOrderValueSpark = monthsWindow.map((m) =>
-        m.orderCount ? Math.round(m.revenue / m.orderCount) : 0,
-      );
-      items.push({
-        theme: "purple",
-        icon: "Tag",
-        label: "Avg Order Value",
-        value: inr(currAov),
-        delta: aovDelta !== null ? `${Math.abs(aovDelta).toFixed(1)}%` : "—",
-        dir: (aovDelta ?? 0) >= 0 ? "up" : "down",
-        good: (aovDelta ?? 0) >= 0,
-        spark: avgOrderValueSpark,
-      });
-    }
-
-    // 4. Pending Dispatch - Operational (visible to all staff)
-    items.push({
-      theme: "orange",
-      icon: "Truck",
-      label: "Pending Dispatch",
-      value: String(pickQueueCount),
-      sub: "Needs dispatch",
-      spark: canViewReports ? ordersSpark : undefined,
-    });
-
-    // 5. Top Selling Lens - Analytical (requires VIEW_REPORTS)
-    if (canViewReports && curr) {
-      const totalLensRevenue = Object.values(curr.lensTotals || {}).reduce((s, v) => s + v, 0);
-      const topLens = Object.entries(curr.lensTotals || {}).sort((a, b) => b[1] - a[1])[0];
-      const salesSpark = salesAmount.map((d) => d.v);
-      items.push({
-        theme: "teal",
-        icon: "Trophy",
-        label: "Top Selling Lens",
-        value: topLens ? topLens[0] : "—",
-        sub:
-          topLens && totalLensRevenue
-            ? `(${Math.round((topLens[1] / totalLensRevenue) * 100)}% of sales)`
-            : "No sales yet",
-        spark: salesSpark,
-      });
-    }
-
-    // 6. Outstanding Market Debt - Billing (requires VIEW_BILLING)
-    if (canViewBilling) {
-      const salesSpark = canViewReports ? salesAmount.map((d) => d.v) : [];
-      items.push({
-        theme: "pink",
-        icon: "Wallet",
-        label: "Outstanding",
-        value: inrLakh(totalOutstanding),
-        sub: `${accountsWithBalance.length} active accounts`,
-        spark: canViewReports ? salesSpark : undefined,
-      });
-    }
-
-    // Operational extra tile for non-financial staff: Orders Today
-    if (!canViewReports && !canViewBilling) {
-      items.push({
-        theme: "blue",
-        icon: "BarChart3",
-        label: "Orders Today",
-        value: String(ordersTodayCount),
-        sub: "Placed today",
-      });
-    }
-
-    return items;
-  }, [
-    canViewReports,
-    canViewBilling,
-    curr,
-    prev,
-    stats,
-    pickQueueCount,
-    accountsWithBalance.length,
-    totalOutstanding,
-    monthsWindow,
-    salesAmount,
-    ordersTodayCount,
-  ]);
-
-  const meta = useMemo(() => {
-    const activeCustomers = stats?.kpis?.activeCustomers ?? 0;
-    const daysInMonth = (year, monthNum) => new Date(year, monthNum, 0).getDate();
-    const now = new Date();
-    const currentMonthLabel = `${MONTH_SHORT[now.getMonth()]} ${now.getFullYear()}`;
-    const fullText = `1 ${MONTH_LONG[now.getMonth()]} ${now.getFullYear()} to ${daysInMonth(now.getFullYear(), now.getMonth() + 1)} ${MONTH_LONG[now.getMonth()]} ${now.getFullYear()}`;
-
-    if (!curr) {
-      return {
-        period: currentMonthLabel,
-        today: String(ordersTodayCount),
-        active: activeCustomers ? activeCustomers.toLocaleString("en-IN") : "—",
-        text: fullText,
-      };
-    }
-    if (range === "last-month") {
-      return {
-        period: `${MONTH_SHORT[prev ? MONTH_SHORT.indexOf(prev.label) : 0]} ${prev?.year ?? ""}`,
-        today: "—",
-        active: activeCustomers.toLocaleString("en-IN"),
-        text: prev
-          ? `1 ${MONTH_LONG[MONTH_SHORT.indexOf(prev.label)]} ${prev.year} to ${daysInMonth(prev.year, MONTH_SHORT.indexOf(prev.label) + 1)} ${MONTH_LONG[MONTH_SHORT.indexOf(prev.label)]} ${prev.year}`
-          : "",
-      };
-    }
-    if (range === "last-3") {
-      const span = monthsWindow.slice(4, 7);
-      const first = span[0],
-        last = span[span.length - 1];
-      return {
-        period: first && last ? `${first.label}–${last.label} ${last.year}` : "—",
-        today: String(ordersTodayCount),
-        active: activeCustomers.toLocaleString("en-IN"),
-        text:
-          first && last
-            ? `1 ${MONTH_LONG[MONTH_SHORT.indexOf(first.label)]} ${first.year} to ${daysInMonth(last.year, MONTH_SHORT.indexOf(last.label) + 1)} ${MONTH_LONG[MONTH_SHORT.indexOf(last.label)]} ${last.year}`
-            : "",
-      };
-    }
-    return {
-      period: `${curr.label} ${curr.year}`,
-      today: String(ordersTodayCount),
-      active: activeCustomers.toLocaleString("en-IN"),
-      text: `1 ${MONTH_LONG[MONTH_SHORT.indexOf(curr.label)]} ${curr.year} to ${daysInMonth(curr.year, MONTH_SHORT.indexOf(curr.label) + 1)} ${MONTH_LONG[MONTH_SHORT.indexOf(curr.label)]} ${curr.year}`,
-    };
-  }, [range, curr, prev, monthsWindow, stats, ordersTodayCount]);
-
-  const muted = { fontSize: 12, color: "var(--muted)" };
-  const entityName = user?.entity || "Optical Business";
-  const roleLabel = user?.role?.name
-    ? user.role.name.charAt(0).toUpperCase() + user.role.name.slice(1)
-    : "Owner";
-  const avatarInitials =
-    entityName
-      .split(" ")
-      .map((w) => w[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() || "OA";
-
-  const financials = stats?.financials;
-  const recentPendingOrders = stats?.recentPendingOrders || [];
-  const pendingApprovals = stats?.pendingApprovals || [];
-
-  console.log("stats", stats);
+  const quick = [
+    canOrder && { icon: ShoppingCart, label: "Create order", to: "/orders/new", tone: "green" },
+    hasPermission("VIEW_BILLING") && { icon: Receipt, label: "Add payment", to: "/billing", search: { tab: "dues" }, tone: "blue" },
+    hasPermission("CREATE_CUSTOMER") && { icon: UserPlus, label: "Add customer", to: "/customer-onboard", tone: "purple" },
+    hasPermission("MANAGE_COURIER_BILLING") && { icon: Scale, label: "Courier bills", to: "/courier-reconciliation", tone: "orange" },
+    hasPermission(["PICK_ORDERS", "MANAGE_DISPATCH"]) && { icon: ListChecks, label: "Pick list", to: "/pick-list", tone: "teal" },
+    hasPermission(["VIEW_INVENTORY", "FIND_LENS"]) && { icon: Search, label: "Find a lens", to: "/find-my-lens", tone: "blue" },
+  ].filter(Boolean).slice(0, 4);
 
   return (
-    <>
-      <div
-        className={`grid gap-3 sm:gap-4 grid-cols-1 ${canViewBilling ? "lg:grid-cols-[1fr_310px] xl:grid-cols-[1fr_340px]" : ""}`}
-      >
-        <div className="vw-card flex flex-col md:flex-row items-start md:items-center gap-3.5 sm:gap-5 p-3.5 sm:p-5 lg:p-6">
-          <div className="min-w-0 w-full md:w-auto">
-            <div className="text-[9px] sm:text-[10px] md:text-xs text-slate-400 font-medium">
-              Home&nbsp;&nbsp;&gt;&nbsp;&nbsp;Dashboard
-            </div>
-            <div className="flex items-center gap-2.5 sm:gap-4 mt-1.5 sm:mt-3">
-              <span
-                className="grid place-items-center rounded-full shrink-0 w-10 h-10 text-sm sm:w-13 sm:h-13 sm:text-lg lg:w-16 lg:h-16 lg:text-2xl font-bold"
-                style={{
-                  background: "var(--primary-gradient)",
-                  color: "var(--on-primary)",
-                  boxShadow: "var(--glow)",
-                }}
-              >
-                {avatarInitials}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                  <span className="text-base sm:text-xl lg:text-2xl font-bold text-slate-900 tracking-tight truncate">
-                    {entityName}
-                  </span>
-                  <StatusPill status="active" />
+    <div className="flex flex-col gap-4">
+      {workUser && (
+        <div>
+          <Link to="/" search={{ view: "work" }} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+            <ArrowLeft size={15} /> Back to My work
+          </Link>
+        </div>
+      )}
+
+      {/* Top card and Credit & Receivables */}
+      <div className={`grid gap-4 grid-cols-1 ${dues ? "lg:grid-cols-[1fr_330px]" : ""}`}>
+        <div className="vw-card p-4 sm:p-6 flex flex-col gap-4">
+          <div className="text-[12px] text-slate-400">Home › Dashboard</div>
+          <div className="flex flex-col md:flex-row md:items-center gap-4">
+            <div className="flex items-center gap-4 min-w-0 flex-1">
+              <span className="grid place-items-center rounded-full shrink-0 w-14 h-14 lg:w-16 lg:h-16 text-xl font-bold" style={{ background: "var(--primary-gradient)", color: "var(--on-primary)", boxShadow: "var(--glow)" }}>VO</span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-[20px] lg:text-[24px] font-bold text-slate-900 tracking-tight">Vishal Optical Co.</h1>
+                  <span className="vw-pill" style={{ background: "var(--p-delivered-bg)", color: "var(--p-delivered)" }}>Active</span>
                 </div>
-                <div className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 truncate sm:whitespace-normal">
-                  {roleLabel} dashboard&nbsp;&nbsp;•&nbsp;&nbsp;Activity from {meta.text} (IST)
-                </div>
+                <p className="text-[13px] text-slate-500">
+                  {roleLabel(user?.role?.name)} dashboard · {user?.name} · {businessLabel(user?.entity)}
+                  <br />Activity from {dmy(P.a)} to {dmy(P.b)} (IST)
+                </p>
               </div>
             </div>
           </div>
-          <div className="mt-3 md:mt-0 w-full md:w-auto md:ml-auto md:pl-5 flex flex-col gap-2.5 sm:gap-3 md:border-l border-divider">
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-4 lg:gap-6">
-              {[
-                ["Period", meta.period],
-                ["Orders today", meta.today],
-                ["Active customers", meta.active],
-                ["Last synced", loading ? "Syncing…" : "Just now"],
-              ].map(([l, v]) => (
-                <div key={l} className="min-w-0">
-                  <div className="text-[9px] sm:text-[10px] md:text-xs text-slate-400 font-medium">
-                    {l}
-                  </div>
-                  <div className="text-[11px] sm:text-xs md:text-sm font-semibold text-slate-800 truncate">
-                    {v}
-                  </div>
-                </div>
-              ))}
+          <div className="flex flex-col lg:flex-row lg:items-end gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 flex-1 md:border-l md:pl-4 border-slate-100">
+              <div><div className="text-[12px] text-slate-400">Period</div><div className="text-[15px] font-semibold text-slate-800">{P.label}</div></div>
+              <div><div className="text-[12px] text-slate-400">Orders today</div><div className="text-[15px] font-semibold text-slate-800">{num(data.header.ordersToday)}</div></div>
+              <div><div className="text-[12px] text-slate-400">Active customers</div><div className="text-[15px] font-semibold text-slate-800">{num(data.header.activeCustomers)}</div><div className="text-[11px] text-slate-400">ordered in 30 days</div></div>
+              <div>
+                <div className="text-[12px] text-slate-400">Shops in the apps now</div>
+                <div className="text-[15px] font-semibold" style={{ color: online?.total ? "var(--up)" : undefined }}>{online ? num(online.total) : "—"}</div>
+                {online && <div className="text-[11px] text-slate-400">{online.mobile} mobile · {online.web} website</div>}
+              </div>
             </div>
-            <div className="flex flex-wrap sm:flex-nowrap gap-2 items-center justify-start sm:justify-end">
-              {canViewReports && (
-                <Select value={range} onValueChange={setRange}>
-                  <SelectTrigger className="h-8 sm:h-9 md:h-10 text-[11px] sm:text-xs md:text-[13px] w-full sm:w-[140px] rounded-[10px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="this-month" className="text-xs sm:text-[13px]">
-                      This month
-                    </SelectItem>
-                    <SelectItem value="last-month" className="text-xs sm:text-[13px]">
-                      Last month
-                    </SelectItem>
-                    <SelectItem value="last-3" className="text-xs sm:text-[13px]">
-                      Last 3 months
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-              {canPlaceOrder && (
-                <Link
-                  to="/orders/new"
-                  className="vw-btn-primary h-8 sm:h-9 md:h-10 px-3 sm:px-4 inline-flex items-center justify-center text-[11px] sm:text-xs md:text-[13px] font-semibold w-full sm:w-auto shrink-0"
-                >
-                  + New Order
+            <div className="flex flex-wrap gap-2 lg:justify-end">
+              <select value={period} onChange={(e) => setPeriod(e.target.value)} className={selectCls} aria-label="Period">
+                {PERIOD_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              {!workUser && (
+                <Link to="/" search={{ view: "work" }} className="h-9 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+                  <Briefcase size={15} /> My work
                 </Link>
               )}
-              {canManageDispatch && !canPlaceOrder && (
-                <Link
-                  to="/dispatch"
-                  className="vw-btn-primary h-8 sm:h-9 md:h-10 px-3 sm:px-4 inline-flex items-center justify-center text-[11px] sm:text-xs md:text-[13px] font-semibold w-full sm:w-auto shrink-0"
-                >
-                  Open Dispatch
+              {canOrder && (
+                <Link to="/orders/new" className="vw-btn-primary h-9 px-4 inline-flex items-center gap-1.5 text-[13px]">
+                  <Plus size={15} /> New Order
                 </Link>
               )}
             </div>
           </div>
+          {loading && <div className="text-[12px] text-slate-400 flex items-center gap-1.5"><Loader2 size={13} className="animate-spin" /> Updating…</div>}
         </div>
 
-        {canViewBilling && (
-          <div className="vw-card p-3.5 sm:p-5 flex flex-col justify-between">
-            <CardHead
-              icon={<CreditCard size={15} className="sm:w-4 sm:h-4" />}
-              title="Credit & Receivables"
-              right={<ChevronRight size={16} className="text-slate-400" />}
-            />
-            <div className="space-y-1 sm:space-y-1.5 flex-1 flex flex-col justify-center">
+        {dues && (
+          <Link to="/billing" search={{ tab: "dues" }} className="vw-card p-4 sm:p-5 flex flex-col hover:shadow-md transition-shadow">
+            <CardHead icon={CreditCard} title="Credit & Receivables" right={<ChevronRight size={16} className="text-slate-400" />} />
+            <dl className="flex-1 flex flex-col justify-center">
               {[
-                ["Total outstanding", inr(totalOutstanding)],
-                ["Overdue (60+ days)", inr(overdueAmount), "var(--p-overdue)"],
-                ["Avg payment days", avgPaymentDays !== null ? `${avgPaymentDays} Days` : "—"],
-                ["Credit approvals pending", String(limitQueueCount)],
+                ["Total outstanding", inr(dues.outstanding)],
+                ["Overdue (60+ days)", inr(dues.overdue60), "var(--down)"],
+                ["Avg payment days", dues.avgPaymentDays === null ? "—" : `${dues.avgPaymentDays} days`],
+                ["Credit approvals pending", num(dues.creditPending)],
               ].map(([l, v, c], i) => (
-                <div
-                  key={l}
-                  className="flex justify-between items-center py-1 sm:py-2 border-divider"
-                  style={{ borderTop: i ? "1px solid var(--divider)" : undefined }}
-                >
-                  <span className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 font-medium">
-                    {l}
-                  </span>
-                  <span
-                    className="text-[11px] sm:text-xs md:text-sm font-semibold font-mono"
-                    style={{ color: c }}
-                  >
-                    {v}
-                  </span>
+                <div key={l} className="flex justify-between items-center py-2" style={{ borderTop: i ? "1px solid var(--divider)" : undefined }}>
+                  <dt className="text-[13px] text-slate-500">{l}</dt>
+                  <dd className="text-[14px] font-semibold" style={{ color: c }}>{v}</dd>
                 </div>
               ))}
-            </div>
-          </div>
+            </dl>
+          </Link>
         )}
       </div>
 
-      {/* Quick Actions Row */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3 py-1">
-        <h3 className="text-[9px] sm:text-[10px] md:text-xs font-bold text-slate-400 tracking-wider uppercase shrink-0">
-          Quick Actions
-        </h3>
-
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 w-full">
-          {canCreateCustomer && (
-            <Link
-              to="/customer-onboard"
-              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 bg-white border border-slate-200 hover:bg-slate-50 hover:border-blue-200 px-2 sm:px-3 md:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 transition-all shadow-xs group"
-            >
-              <span className="p-1 sm:p-1.5 bg-blue-50 text-blue-600 rounded-lg group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">
-                <UserPlus size={13} className="sm:w-4 sm:h-4" />
-              </span>
-              <span className="truncate">Create Customer</span>
-            </Link>
-          )}
-
-          {canViewBilling && (
-            <Link
-              to="/billing"
-              search={{ tab: "dues" }}
-              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 bg-white border border-slate-200 hover:bg-slate-50 hover:border-emerald-200 px-2 sm:px-3 md:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 transition-all shadow-xs group"
-            >
-              <span className="p-1 sm:p-1.5 bg-emerald-50 text-emerald-600 rounded-lg group-hover:bg-emerald-600 group-hover:text-white transition-colors shrink-0">
-                <Receipt size={13} className="sm:w-4 sm:h-4" />
-              </span>
-              <span className="truncate">Add Payment</span>
-            </Link>
-          )}
-
-          {(canViewBilling || canApproveCredit) && (
-            <Link
-              to="/billing"
-              search={{ tab: "limit_requests" }}
-              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 bg-white border border-slate-200 hover:bg-slate-50 hover:border-amber-200 px-2 sm:px-3 md:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 transition-all shadow-xs group"
-            >
-              <span className="p-1 sm:p-1.5 bg-amber-50 text-amber-600 rounded-lg group-hover:bg-amber-600 group-hover:text-white transition-colors shrink-0">
-                <TrendingUp size={13} className="sm:w-4 sm:h-4" />
-              </span>
-              <span className="truncate">Credit Request</span>
-            </Link>
-          )}
-
-          {canViewBilling && (
-            <Link
-              to="/billing"
-              search={{ tab: "dues" }}
-              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 bg-white border border-slate-200 hover:bg-slate-50 hover:border-indigo-200 px-2 sm:px-3 md:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 transition-all shadow-xs group"
-            >
-              <span className="p-1 sm:p-1.5 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-600 group-hover:text-white transition-colors shrink-0">
-                <Send size={13} className="sm:w-4 sm:h-4" />
-              </span>
-              <span className="truncate">Send Reminder</span>
-            </Link>
-          )}
-
-          {canManageDispatch && (
-            <Link
-              to="/dispatch"
-              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 bg-white border border-slate-200 hover:bg-slate-50 hover:border-orange-200 px-2 sm:px-3 md:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 transition-all shadow-xs group"
-            >
-              <span className="p-1 sm:p-1.5 bg-orange-50 text-orange-600 rounded-lg group-hover:bg-orange-600 group-hover:text-white transition-colors shrink-0">
-                <Truck size={13} className="sm:w-4 sm:h-4" />
-              </span>
-              <span className="truncate">Dispatch Queue</span>
-            </Link>
-          )}
-
-          {(canManageDispatch || canViewInventory) && (
-            <Link
-              to="/pick-list"
-              className="flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 bg-white border border-slate-200 hover:bg-slate-50 hover:border-blue-200 px-2 sm:px-3 md:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 transition-all shadow-xs group"
-            >
-              <span className="p-1 sm:p-1.5 bg-blue-50 text-blue-600 rounded-lg group-hover:bg-blue-600 group-hover:text-white transition-colors shrink-0">
-                <Package size={13} className="sm:w-4 sm:h-4" />
-              </span>
-              <span className="truncate">Pick List</span>
-            </Link>
-          )}
-        </div>
+      {/* Widgets */}
+      <div className={`grid gap-3 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${tiles.length >= 6 ? "xl:grid-cols-6" : tiles.length === 5 ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
+        {tiles}
       </div>
 
-      <Kpis kpis={kpis} />
+      {/* Charts */}
+      <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
+        <div className="vw-card p-4">
+          <CardHead icon={BarChart3} title={money ? "Sales trend" : "Order trend"} note={`Last 24 months${yoy === null ? "" : ` · ${yoy >= 0 ? "+" : ""}${yoy.toFixed(1)}% a year`}`}
+            right={money && (
+              <select value={metric} onChange={(e) => setMetric(e.target.value)} className={`${selectCls} h-8 text-[12px]`} aria-label="Measure">
+                <option value="value">Amount (₹)</option>
+                <option value="orders">Orders</option>
+              </select>
+            )} />
+          <TrendChart data={trendData} fmt={fmtTrend} short={shortTrend} />
+        </div>
+        <div className="vw-card p-4">
+          <CardHead icon={Package} tone="purple" title={money ? "Sales by lens type" : "Pieces by lens type"} note={P.label} />
+          <Donut parts={lensParts} center={money ? inrShort(data.tiles.all.cur.value) : num(data.tiles.all.cur.pieces)} sub={money ? "Total sales" : "Pieces"} />
+        </div>
+        <Link to="/orders" className="vw-card p-4 md:col-span-2 xl:col-span-1 hover:shadow-md transition-shadow">
+          <CardHead icon={BarChart3} tone="green" title="Monthly order count" note="Last 13 months" />
+          <BarsChart data={months13} fmt={(v) => `${num(v)} orders`} short={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}K` : num(v))} />
+          {nowMonth && <div className="text-[11px] text-slate-400 mt-1">* {nowMonth.short} to date.</div>}
+        </Link>
+      </div>
 
-      {canViewReports && (
-        <ChartsRow
-          salesAmount={salesAmount}
-          orderCounts={orderCounts}
-          orderCountsAlt={orderCountsAlt}
-          lensMix={lensMix}
-          lensMixAlt={lensMixAlt}
-          totalSalesLabel={curr ? inrLakh(curr.revenue) : undefined}
-          currentMonthLabel={curr ? `${curr.label} ${curr.year}` : undefined}
-          prevMonthLabel={prev ? `${prev.label} ${prev.year}` : undefined}
-          barRangeLabel={
-            orderCounts.length
-              ? `${orderCounts[0].m}–${orderCounts[orderCounts.length - 1].m}`
-              : undefined
-          }
-          barRangeLabelPrev={
-            orderCountsAlt.length
-              ? `${orderCountsAlt[0].m}–${orderCountsAlt[orderCountsAlt.length - 1].m}`
-              : undefined
-          }
-          currentMonthShort={curr?.label}
-        />
-      )}
-
-      <div
-        className={`grid gap-3 sm:gap-5 grid-cols-1 ${canViewBilling || canViewReports ? "md:grid-cols-2 xl:grid-cols-3" : "md:grid-cols-2"}`}
-      >
-        {/* 1. Pending Orders */}
-        <div className="vw-card p-3.5 sm:p-5 flex flex-col justify-between">
-          <div>
-            <CardHead
-              icon={<Clock size={15} className="sm:w-4 sm:h-4" />}
-              title="Recent Pending Orders"
-              note="Needs dispatch"
-            />
-            <div className="space-y-2 sm:space-y-2.5 mt-2 sm:mt-3">
-              {!loading && recentPendingOrders.length === 0 && (
-                <div className="text-[11px] sm:text-xs text-slate-400 text-center py-5 sm:py-6">
-                  No pending orders
-                </div>
-              )}
-              {recentPendingOrders.map((ord) => (
-                <div
-                  key={ord.id}
-                  className="flex items-center justify-between p-2 sm:p-3 rounded-lg border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-colors"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="font-semibold text-[11px] sm:text-xs md:text-[13px] text-blue-600 truncate">
-                      {ord.id}
-                    </div>
-                    <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500 mt-0.5 truncate">
-                      {ord.shop} • {ord.date}
-                    </div>
+      {/* Pipeline, recent orders, dues, quick actions */}
+      <div className="grid gap-4 grid-cols-1 md:grid-cols-2 xl:grid-cols-4">
+        <div className="vw-card p-4">
+          <CardHead icon={ArrowRightLeft} title="Order pipeline" right={<Link to="/orders" className="text-[12px] font-semibold text-blue-600 hover:underline">Details</Link>} />
+          <ul className="space-y-2.5">
+            {data.pipeline.map((p, i) => (
+              <li key={p.key}>
+                <Link to="/orders" className="block group">
+                  <div className="flex items-center gap-2 text-[13px]">
+                    <span className="grid place-items-center w-5 h-5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500">{i + 1}</span>
+                    <span className="flex-1 text-slate-600 group-hover:text-slate-900">{p.label}</span>
+                    <b className="text-slate-800">{num(p.n)}</b>
                   </div>
-                  {(canViewReports || canViewBilling) && ord.amount ? (
-                    <div className="font-bold text-[11px] sm:text-xs md:text-[13px] text-slate-800 shrink-0 font-mono">
-                      {ord.amount}
-                    </div>
-                  ) : (
-                    <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 bg-blue-50 text-blue-700 rounded border border-blue-200 shrink-0">
-                      {(ord.status || "Pending").replace(/_/g, " ")}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-          <Link
-            to="/dispatch"
-            className="w-full mt-3 sm:mt-4 text-[10px] sm:text-xs md:text-[13px] font-semibold text-blue-600 hover:bg-blue-50 py-1.5 sm:py-2 rounded-lg transition-colors block text-center border border-blue-100/50"
-          >
-            View All Pending Orders
-          </Link>
+                  <div className="h-1.5 mt-1 ml-7 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full" style={{ width: `${(p.n / pipeMax) * 100}%`, background: "var(--primary-gradient)" }} /></div>
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* 2. Pending Customers (Only for Owner & Accounts with APPROVE_CUSTOMER) */}
-        {canApproveCustomer && (
-          <div className="vw-card p-3.5 sm:p-5 flex flex-col justify-between">
-            <div>
-              <CardHead
-                icon={<Users size={15} className="sm:w-4 sm:h-4" />}
-                title="Pending Approvals"
-                note="Needs KYC"
-              />
-              <div className="space-y-2 sm:space-y-2.5 mt-2 sm:mt-3">
-                {!loading && pendingApprovals.length === 0 && (
-                  <div className="text-[11px] sm:text-xs text-slate-400 text-center py-5 sm:py-6">
-                    No pending approvals
-                  </div>
-                )}
-                {pendingApprovals.map((cust) => (
-                  <div
-                    key={cust.id}
-                    className="flex items-center justify-between p-2 sm:p-3 rounded-lg border border-slate-100 bg-slate-50/50 hover:bg-slate-50 transition-colors"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <div className="font-semibold text-[11px] sm:text-xs md:text-[13px] text-slate-800 truncate">
-                        {cust.shop}
-                      </div>
-                      <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500 mt-0.5 truncate">
-                        {cust.id} • {cust.city}
-                      </div>
+        <div className="vw-card p-4 md:col-span-2 xl:col-span-1 xl:row-span-1">
+          <CardHead icon={ListChecks} tone="green" title="Recent orders" right={<Link to="/orders" className="text-[12px] font-semibold text-blue-600 hover:underline">View all</Link>} />
+          {data.recentOrders.length === 0 ? (
+            <div className="text-[13px] text-slate-400 text-center py-6">No orders yet.</div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {data.recentOrders.map((o) => (
+                <li key={o._id}>
+                  <Link to="/orders/$id" params={{ id: String(o._id) }} className="flex items-center gap-2 py-2 hover:bg-slate-50 rounded-lg px-1">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[13px] font-semibold text-slate-800 truncate">{o.order_number} <span className="font-normal text-slate-500">· {o.shop}</span></div>
+                      <div className="text-[11px] text-slate-400">{timeAgo(o.createdAt)} · {o.order_type === "parcel" ? "Parcel" : "Stock"}</div>
                     </div>
-                    <div className="text-[8px] sm:text-[9px] md:text-[10px] font-bold uppercase tracking-wider px-1.5 sm:px-2 py-0.5 bg-amber-100 text-amber-700 rounded border border-amber-200 shrink-0">
-                      Pending
-                    </div>
+                    {money && o.total_amount !== undefined && <span className="text-[12px] font-semibold text-slate-700 shrink-0">{inr(o.total_amount)}</span>}
+                    <OrderBadge status={o.status} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {dues ? (
+          <Link to="/billing" search={{ tab: "dues" }} className="vw-card p-4 hover:shadow-md transition-shadow">
+            <CardHead icon={AlertTriangle} tone="pink" title="Pending & overdue" right={<ChevronRight size={16} className="text-slate-400" />} />
+            <div className="space-y-2">
+              <div className="rounded-xl p-3" style={{ background: "var(--p-overdue-bg)" }}>
+                <div className="text-[12px]" style={{ color: "var(--p-overdue)" }}>Total outstanding</div>
+                <div className="text-[18px] font-bold text-slate-800">{inr(dues.outstanding)}</div>
+                <div className="text-[11px] text-slate-500">{num(dues.shopsOwing)} shops owe</div>
+              </div>
+              <div className="rounded-xl p-3" style={{ background: "var(--p-pending-bg)" }}>
+                <div className="text-[12px]" style={{ color: "var(--p-pending)" }}>Over 90 days</div>
+                <div className="text-[16px] font-bold text-slate-800">{inr(dues.overdue90)}</div>
+                <div className="text-[11px] text-slate-500">{num(dues.shops90)} shops</div>
+              </div>
+              <div className="grid grid-cols-4 gap-1 text-center">
+                {["0–30", "30–60", "60–90", "90+"].map((l, i) => (
+                  <div key={l} className="rounded-lg bg-slate-50 py-1.5">
+                    <div className="text-[10px] text-slate-400">{l} days</div>
+                    <div className="text-[11px] font-semibold text-slate-700">{inrShort(dues.ageing[i])}</div>
                   </div>
                 ))}
               </div>
             </div>
-            <Link
-              to="/pending-accounts"
-              className="w-full mt-3 sm:mt-4 text-[10px] sm:text-xs md:text-[13px] font-semibold text-blue-600 hover:bg-blue-50 py-1.5 sm:py-2 rounded-lg transition-colors block text-center border border-blue-100/50"
-            >
-              Review Pending Accounts
-            </Link>
+          </Link>
+        ) : (
+          <div className="vw-card p-4">
+            <CardHead icon={Clock} tone="orange" title="Pending dispatch" note="by type" />
+            {["parcel", "bulk"].map((k) => (
+              <div key={k} className="flex justify-between py-2 text-[13px] border-t first:border-t-0 border-slate-100">
+                <span className="text-slate-600">{k === "parcel" ? "Parcel" : "Stock (bulk)"}</span>
+                <span className="font-semibold text-slate-800">{data.dispatch[k].count}{data.dispatch[k].late ? <span style={{ color: "var(--down)" }}> · {data.dispatch[k].late} late</span> : null}</span>
+              </div>
+            ))}
           </div>
         )}
 
-        {/* 3. Pending & Overdue (Monthly Data - Only for Financial Roles with VIEW_REPORTS or VIEW_BILLING) */}
-        {(canViewReports || canViewBilling) && (
-          <div className="vw-card p-3.5 sm:p-5 md:col-span-2 xl:col-span-1 flex flex-col justify-between">
-            <div>
-              <CardHead
-                icon={<AlertCircle size={15} className="sm:w-4 sm:h-4" />}
-                title="Pending & Overdue"
-                note="Monthly Snapshot"
-              />
-
-              <div className="mt-2.5 sm:mt-3 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2.5 sm:gap-3">
-                {/* This Month */}
-                <div className="p-2.5 sm:p-3.5 rounded-xl border border-blue-100 bg-blue-50/30">
-                  <div className="flex items-center gap-1.5 mb-2 text-[9px] sm:text-[10px] md:text-xs font-bold text-slate-600 uppercase tracking-wider">
-                    <Calendar size={12} className="text-blue-500 shrink-0 sm:w-3.5 sm:h-3.5" /> This
-                    Month ({curr?.label ?? ""})
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                    <div>
-                      <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500 mb-0.5">
-                        Total Ordered
-                      </div>
-                      <div className="text-[11px] sm:text-xs md:text-sm font-bold text-slate-800 truncate font-mono">
-                        {inr(financials?.thisMonth?.ordered)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500 mb-0.5">
-                        Payment Received
-                      </div>
-                      <div className="text-[11px] sm:text-xs md:text-sm font-bold text-emerald-600 truncate font-mono">
-                        {inr(financials?.thisMonth?.received)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-2 pt-1.5 sm:pt-2 border-t border-blue-100/50 flex justify-between items-center">
-                    <span className="text-[9px] sm:text-[10px] md:text-[11px] font-medium text-slate-500">
-                      Unpaid / Pending
-                    </span>
-                    <span className="text-[11px] sm:text-xs md:text-sm font-bold text-rose-600 font-mono">
-                      {inr(financials?.thisMonth?.pending)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Last Month */}
-                <div className="p-2.5 sm:p-3.5 rounded-xl border border-slate-200 bg-slate-50/50">
-                  <div className="flex items-center gap-1.5 mb-2 text-[9px] sm:text-[10px] md:text-xs font-bold text-slate-600 uppercase tracking-wider">
-                    <Calendar size={12} className="text-slate-400 shrink-0 sm:w-3.5 sm:h-3.5" />{" "}
-                    Last Month ({prev?.label ?? ""})
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 sm:gap-3">
-                    <div>
-                      <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500 mb-0.5">
-                        Total Ordered
-                      </div>
-                      <div className="text-[11px] sm:text-xs md:text-sm font-bold text-slate-800 truncate font-mono">
-                        {inr(financials?.lastMonth?.ordered)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500 mb-0.5">
-                        Payment Received
-                      </div>
-                      <div className="text-[11px] sm:text-xs md:text-sm font-bold text-emerald-600 truncate font-mono">
-                        {inr(financials?.lastMonth?.received)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-2 pt-1.5 sm:pt-2 border-t border-slate-200 flex justify-between items-center">
-                    <span className="text-[9px] sm:text-[10px] md:text-[11px] font-medium text-slate-500">
-                      Overdue (Unpaid)
-                    </span>
-                    <span className="text-[11px] sm:text-xs md:text-sm font-bold text-rose-600 font-mono">
-                      {inr(financials?.lastMonth?.overdue)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div className="vw-card p-4">
+          <CardHead icon={PlayCircle} tone="purple" title="Quick actions" />
+          <div className="space-y-2">
+            {quick.length === 0 && <div className="text-[13px] text-slate-400">Nothing to start from here.</div>}
+            {quick.map((q) => (
+              <Link key={q.label} to={q.to} search={q.search} className="flex items-center gap-3 rounded-xl border border-slate-100 px-3 py-2.5 hover:bg-slate-50">
+                <span className="grid place-items-center w-8 h-8 rounded-lg" style={{ background: `var(--t-${q.tone}-bg)`, color: `var(--t-${q.tone}-ic)` }}><q.icon size={16} /></span>
+                <span className="flex-1 text-[13px] font-semibold text-slate-700">{q.label}</span>
+                <ChevronRight size={15} className="text-slate-400" />
+              </Link>
+            ))}
           </div>
-        )}
+        </div>
+      </div>
 
-        {/* 4. Operational Fulfillment Card (Shown when user has NO financial permissions, e.g. Dispatch/Warehouse) */}
-        {!canViewReports && !canViewBilling && (
-          <div className="vw-card p-3.5 sm:p-5 flex flex-col justify-between">
-            <div>
-              <CardHead
-                icon={<Truck size={15} className="sm:w-4 sm:h-4" />}
-                title="Fulfillment Overview"
-                note="Dispatch & Packing"
-              />
-              <div className="space-y-3 mt-3">
-                <div className="p-3 rounded-xl border border-amber-100 bg-amber-50/40">
-                  <div className="text-[10px] sm:text-xs font-semibold text-amber-900">
-                    Pending in Dispatch Queue
-                  </div>
-                  <div className="text-xl sm:text-2xl font-bold text-amber-800 mt-0.5">
-                    {pickQueueCount}{" "}
-                    <span className="text-xs font-normal text-amber-700">
-                      orders ready for pickup/dispatch
-                    </span>
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl border border-blue-100 bg-blue-50/40">
-                  <div className="text-[10px] sm:text-xs font-semibold text-blue-900">
-                    Today's New Orders
-                  </div>
-                  <div className="text-xl sm:text-2xl font-bold text-blue-800 mt-0.5">
-                    {ordersTodayCount}{" "}
-                    <span className="text-xs font-normal text-blue-700">orders placed today</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 mt-4">
-              <Link
-                to="/dispatch"
-                className="text-[11px] sm:text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 py-2 rounded-lg text-center border border-amber-200/60 transition-colors"
-              >
-                Dispatch Queue
-              </Link>
-              <Link
-                to="/pick-list"
-                className="text-[11px] sm:text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 py-2 rounded-lg text-center border border-blue-200/60 transition-colors"
-              >
-                Pick List
-              </Link>
-            </div>
+      {/* Needs you and Top customers */}
+      <div className={`grid gap-4 grid-cols-1 ${money ? "lg:grid-cols-2" : ""}`}>
+        <NeedsYou items={data.needs} />
+        {money && (
+          <div className="vw-card p-4">
+            <CardHead icon={Trophy} tone="teal" title="Top customers" note={P.label} right={<Link to="/reports" className="text-[12px] font-semibold text-blue-600 hover:underline">Details</Link>} />
+            {data.topCustomers.length === 0 ? (
+              <div className="text-[13px] text-slate-400 text-center py-6">No orders in this period.</div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {data.topCustomers.map((c, i) => (
+                  <li key={c._id}>
+                    <Link to="/customer/$id" params={{ id: String(c._id) }} className="flex items-center gap-3 py-2 px-1 rounded-lg hover:bg-slate-50">
+                      <span className="grid place-items-center w-6 h-6 rounded-full bg-slate-100 text-[11px] font-bold text-slate-500">{i + 1}</span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-semibold text-slate-800 truncate">{c.shop}</div>
+                        <div className="text-[11px] text-slate-400">{c.city} · {num(c.orders)} orders</div>
+                      </div>
+                      <span className="text-[13px] font-semibold text-slate-800">{inr(c.value)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
       </div>
-    </>
+    </div>
+  );
+}
+
+// "Needs you": things waiting for this person's decision. "All clear" when nothing is waiting.
+export function NeedsYou({ items }) {
+  return (
+    <div className="vw-card p-4">
+      <CardHead icon={CheckCircle2} tone="orange" title="Needs you" note={items.length ? `${items.length} items` : ""} />
+      {items.length === 0 ? (
+        <div className="text-center py-6">
+          <div className="text-[14px] font-semibold text-slate-700">All clear</div>
+          <div className="text-[12px] text-slate-400">Nothing is waiting for you right now.</div>
+        </div>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {items.map((x, i) => (
+            <li key={i}>
+              <Link to={x.to} params={x.params} search={x.search} className="flex items-center gap-2 py-2.5 px-1 rounded-lg hover:bg-slate-50">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-medium text-slate-800 truncate">{x.title}</div>
+                  <div className="text-[11px] text-slate-400">{[x.sub, x.when].filter(Boolean).join(" · ")}</div>
+                </div>
+                <ChevronRight size={15} className="text-slate-400 shrink-0" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

@@ -3,12 +3,17 @@ import { useSearch } from "@tanstack/react-router";
 import { Search, Download, FileText, IndianRupee, History, Send, X, ArrowUpRight, ArrowDownLeft, ShieldAlert, CheckCircle, XCircle, Loader2, ChevronLeft, ChevronRight } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { notify } from "@/lib/notify";
+import { priceGradeLabel } from "@/lib/terms";
 import { customerService } from "@/services/customerService";
 import { billingService } from "@/services/billingService";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
+import { useConfirm } from "@/hooks/useConfirm";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 export function Billing() {
+  const { confirm, confirmDialog } = useConfirm();
   const routeSearch = useSearch({ strict: false });
   const [ledgers, setLedgers] = useState([]);
   const [loadingLedgers, setLoadingLedgers] = useState(true);
@@ -87,12 +92,15 @@ export function Billing() {
     setCurrentPage(1);
   }, [activeTab, pageSize]);
 
+  // Long list: 50 rows at a time (manual 5.3); back to 50 when the tab or search changes.
+  const pager = useShowMore([activeTab, debouncedSearch]);
+
   const fetchLedgers = async () => {
-    setLoadingLedgers(true);
+    if (!pager.growing) setLoadingLedgers(true);
     try {
       const res = await billingService.getAccounts({
-        page: currentPage,
-        limit: pageSize,
+        page: 1,
+        limit: pager.limit,
         tab: activeTab,
         search: debouncedSearch || undefined,
       });
@@ -111,6 +119,7 @@ export function Billing() {
       setTotalPages(1);
     } finally {
       setLoadingLedgers(false);
+      pager.done();
     }
   };
 
@@ -137,7 +146,7 @@ export function Billing() {
     if (activeTab === "dues" || activeTab === "all" || activeTab === "hold") {
       fetchLedgers();
     }
-  }, [currentPage, pageSize, activeTab, debouncedSearch]);
+  }, [pager.limit, activeTab, debouncedSearch]);
 
   const tabs = [
     { id: "dues", label: "Outstanding Dues" },
@@ -247,7 +256,7 @@ export function Billing() {
 
   const handleRejectLimit = async (req) => {
     const customerName = req.customer_id?.company_name || req.customer_id?.name;
-    if (!window.confirm(`Are you sure you want to reject the credit limit request from ${customerName}?`)) return;
+    if (!(await confirm(`The credit limit request from ${customerName} will be rejected.`, { title: "Reject this request?", acceptLabel: "Reject request", danger: true }))) return;
 
     try {
       await customerService.actionLimitIncrease({ requestId: req._id, action: "REJECTED" });
@@ -260,7 +269,7 @@ export function Billing() {
 
   const handleApproveDiscount = async (req) => {
     const customerName = req.customer_id?.company_name || req.customer_id?.name;
-    if (!window.confirm(`Approve the special price of ₹${req.requested_price} for ${req.product_id?.brand || "this product"} for ${customerName}?`)) return;
+    if (!(await confirm(`Special price of ₹${Number(req.requested_price || 0).toLocaleString("en-IN")} for ${req.product_id?.brand || "this product"} for ${customerName}.`, { title: "Approve this special price?", acceptLabel: "Approve price" }))) return;
 
     try {
       await customerService.actionDiscountRequest({ requestId: req._id, action: "APPROVE" });
@@ -273,7 +282,7 @@ export function Billing() {
 
   const handleRejectDiscount = async (req) => {
     const customerName = req.customer_id?.company_name || req.customer_id?.name;
-    if (!window.confirm(`Reject the discount request from ${customerName}?`)) return;
+    if (!(await confirm(`The special price request from ${customerName} will be rejected.`, { title: "Reject this request?", acceptLabel: "Reject request", danger: true }))) return;
     const rejectionReason = window.prompt("Reason for rejection (optional):") || "";
 
     try {
@@ -346,9 +355,7 @@ export function Billing() {
             }
           }
 
-          const tierFormatted = c.pricing_tier
-            ? String(c.pricing_tier).replace(/_/g, " ").toUpperCase()
-            : "STANDARD";
+          const tierFormatted = priceGradeLabel(c.pricing_tier, "");
 
           return [
             c.company_name || "",
@@ -365,7 +372,7 @@ export function Billing() {
             tierFormatted,
             c.account_status || "Credit",
             (c.payment_term || "cash").replace(/_/g, " "),
-            c.payment_grade || "Normal",
+            c.payment_grade || "Good",
             Number(c.credit_limit) || 0,
             Number(c.used_balance) || 0,
             Number(c.available_balance) || 0,
@@ -420,6 +427,7 @@ export function Billing() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900">Ledger & Outstanding Dues</h1>
           <p className="text-[13px] text-slate-500 mt-1">Manage customer khata, limits, and view statements.</p>
+          <BusinessScopeNote subject="customers' dues, payments and ledgers" />
         </div>
         <div className="flex items-center gap-3 w-full sm:w-auto">
           {hasPermission("EXPORT_DATA") && (
@@ -433,9 +441,8 @@ export function Billing() {
               {exportingDues ? "Exporting..." : "Export Dues"}
             </button>
           )}
-          <button onClick={() => notify.success("Reminders sent to all pending accounts!")} className="flex items-center justify-center gap-2 vw-btn-primary h-10 px-4 w-full sm:w-auto flex-1 sm:flex-none">
-            <Send size={16} /> Send Reminders
-          </button>
+          {/* "Send Reminders" sent nothing (it only showed a message). Real payment reminders come
+              with Billing › Payment reminders (manual section 29), so the button is hidden until then. */}
         </div>
       </div>
 
@@ -773,83 +780,8 @@ export function Billing() {
               </table>
             </div>
 
-            {/* Smart Server-Side Pagination Bar for Billing Accounts */}
-            <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-3 border-t border-slate-100 bg-slate-50/70 gap-3">
-              <div className="flex items-center gap-3 text-[12px] text-slate-500">
-                <span>
-                  Showing <strong className="font-semibold text-slate-700">{totalAccounts === 0 ? 0 : startIndex + 1}</strong> to <strong className="font-semibold text-slate-700">{endIndex}</strong> of <strong className="font-semibold text-slate-700">{totalAccounts.toLocaleString("en-IN")}</strong> accounts
-                </span>
-                <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-                  <span className="text-slate-400">Rows:</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value={10}>10</option>
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                  </select>
-                </div>
-              </div>
-
-              {totalPages > 1 && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                    disabled={currentPage === 1 || loadingLedgers}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                    title="Previous Page"
-                  >
-                    <ChevronLeft size={16} />
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                    if (
-                      pageNum === 1 ||
-                      pageNum === totalPages ||
-                      Math.abs(pageNum - currentPage) <= 1
-                    ) {
-                      return (
-                        <button
-                          key={pageNum}
-                          onClick={() => setCurrentPage(pageNum)}
-                          disabled={loadingLedgers}
-                          className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-semibold transition-colors border cursor-pointer ${
-                            currentPage === pageNum
-                              ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      );
-                    }
-
-                    if (pageNum === 2 && currentPage > 3) {
-                      return <span key="ellipsis-start" className="px-1 text-slate-400 text-xs">...</span>;
-                    }
-                    if (pageNum === totalPages - 1 && currentPage < totalPages - 2) {
-                      return <span key="ellipsis-end" className="px-1 text-slate-400 text-xs">...</span>;
-                    }
-                    return null;
-                  })}
-
-                  <button
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={currentPage === totalPages || loadingLedgers}
-                    className="w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                    title="Next Page"
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+            <ShowMore shown={ledgers.length} total={totalAccounts} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(totalAccounts)} noun="accounts" />
           </>
         )}
       </div>
@@ -993,14 +925,14 @@ export function Billing() {
                   <div className="text-center py-8 text-slate-500 text-[13px]">No transactions recorded yet.</div>
                 ) : ledgerEntries.map(txn => (
                   <div key={txn._id} className="flex items-start gap-3 p-3 rounded-lg border border-slate-100 hover:border-slate-200 transition-colors">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${txn.type === 'DEBIT' ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
-                      {txn.type === 'DEBIT' ? <ArrowDownLeft size={18} /> : <ArrowUpRight size={18} />}
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${txn.type === 'CREDIT' ? 'bg-emerald-100 text-emerald-600' : 'bg-rose-100 text-rose-600'}`}>
+                      {txn.type === 'CREDIT' ? <ArrowDownLeft size={18} /> : <ArrowUpRight size={18} />}
                     </div>
                     <div className="flex-1">
                       <div className="flex justify-between items-start">
-                        <div className="font-bold text-[14px] text-slate-800">{txn.title || (txn.type === 'DEBIT' ? 'Payment Received' : 'Order Bill Generated')}{txn.staff_id?.name ? ` • ${txn.staff_id.name}` : ""}</div>
-                        <div className={`font-bold text-[14px] ${txn.type === 'DEBIT' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                          {txn.type === 'DEBIT' ? '-' : '+'}₹{txn.amount.toLocaleString()}
+                        <div className="font-bold text-[14px] text-slate-800">{txn.title || (txn.type === 'CREDIT' ? 'Payment Received' : 'Order Bill Generated')}{txn.staff_id?.name ? ` • ${txn.staff_id.name}` : ""}</div>
+                        <div className={`font-bold text-[14px] ${txn.type === 'CREDIT' ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {txn.type === 'CREDIT' ? '-' : '+'}₹{txn.amount.toLocaleString()}
                         </div>
                       </div>
                       <div className="flex justify-between items-end mt-1">
@@ -1033,6 +965,7 @@ export function Billing() {
           </div>
         </div>
       )}
+      {confirmDialog}
     </>
   );
 }

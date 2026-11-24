@@ -8,9 +8,13 @@ import {
 import { customerService } from "@/services/customerService";
 import { StatusPill } from "@/components/common/StatusPill";
 import { notify } from "@/lib/notify";
+import { PRICE_GRADES, priceGradeLabel } from "@/lib/terms";
+import { AllowedGradesPicker } from "@/components/customers/AllowedGradesPicker";
 import { hasPermission } from "@/lib/permissions";
 import { getItem } from "@/services/storage";
 import "@/styles/veriwide.css";
+import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
 export function PendingAccounts() {
   const navigate = useNavigate();
@@ -26,21 +30,24 @@ export function PendingAccounts() {
 
   // Pagination and Search State
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  // Long list: 50 rows at a time (manual 5.3).
+  const [pageSize, setPageSize] = useState(PAGE_STEP);
+  const [growing, setGrowing] = useState(false);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
 
   const [formData, setFormData] = useState({
     pricing_tier: "stock_a",
-    stock_grade: "Medium",
+    allowed_stock_grades: [],
     account_status: "Credit",
     payment_term: "cash",
     credit_limit: 0
   });
 
-  const fetchPending = async (targetPage = page, targetLimit = pageSize, targetSearch = search) => {
-    setLoading(true);
+  const fetchPending = async (targetPage = 1, targetLimit = pageSize, targetSearch = search, quiet = false) => {
+    if (quiet) setGrowing(true);
+    else setLoading(true);
     try {
       const res = await customerService.getPendingCustomers({
         pageNo: targetPage,
@@ -59,26 +66,21 @@ export function PendingAccounts() {
       setTotalPages(1);
     } finally {
       setLoading(false);
+      setGrowing(false);
     }
   };
 
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
-      setPage(newPage);
-      fetchPending(newPage, pageSize, search);
-    }
-  };
-
-  const handlePageSizeChange = (newSize) => {
-    setPageSize(newSize);
-    setPage(1);
-    fetchPending(1, newSize, search);
+  // Show 50 more / Show all: ask for more rows and keep the ones on screen meanwhile.
+  const showRows = (n) => {
+    setPageSize(n);
+    fetchPending(1, n, search, true);
   };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
-    fetchPending(1, pageSize, search);
+    setPageSize(PAGE_STEP);
+    fetchPending(1, PAGE_STEP, search);
   };
 
   useEffect(() => {
@@ -96,6 +98,11 @@ export function PendingAccounts() {
     e.preventDefault();
     setIsPending(true);
     try {
+      // Only the owner activates a shop; Accounts only verifies and sends it on.
+      if (isOwnerStep && !isOwnerAdmin) {
+        notify.warning("Accounts has verified this shop. Only the Owner can activate it.");
+        return;
+      }
       if (isOwnerStep) {
         await customerService.approveOwner(selectedCustomer.id);
       } else {
@@ -153,6 +160,7 @@ export function PendingAccounts() {
             <p className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 sm:mt-1 truncate sm:whitespace-normal">
               Review onboarding requests and assign pricing tiers before activation.
             </p>
+            <BusinessScopeNote subject="new shops" />
           </div>
         </div>
 
@@ -186,7 +194,8 @@ export function PendingAccounts() {
             onClick={() => {
               setSearch("");
               setPage(1);
-              fetchPending(1, pageSize, "");
+              setPageSize(PAGE_STEP);
+              fetchPending(1, PAGE_STEP, "");
             }}
             className="h-9 px-3 text-[12px] text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg font-medium transition-colors cursor-pointer"
           >
@@ -265,82 +274,8 @@ export function PendingAccounts() {
           </table>
         </div>
 
-        {/* Smart Server-Side Pagination Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500 text-center sm:text-left">
-            <span>
-              Showing <strong className="font-semibold text-slate-700">{totalCount === 0 ? 0 : (page - 1) * pageSize + 1}</strong> to <strong className="font-semibold text-slate-700">{Math.min(page * pageSize, totalCount)}</strong> of <strong className="font-semibold text-slate-700">{totalCount.toLocaleString("en-IN")}</strong> pending approvals
-            </span>
-            <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-              <span className="text-slate-400">Rows:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-              </select>
-            </div>
-          </div>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              {/* Prev Button */}
-              <button
-                onClick={() => handlePageChange(Math.max(1, page - 1))}
-                disabled={page === 1 || loading}
-                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                title="Previous Page"
-              >
-                <ChevronLeft size={15} />
-              </button>
-
-              {/* Page Number Buttons */}
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                if (
-                  pageNum === 1 ||
-                  pageNum === totalPages ||
-                  Math.abs(pageNum - page) <= 1
-                ) {
-                  return (
-                    <button
-                      key={pageNum}
-                      onClick={() => handlePageChange(pageNum)}
-                      disabled={loading}
-                      className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                        page === pageNum
-                          ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      {pageNum}
-                    </button>
-                  );
-                }
-
-                if (pageNum === 2 && page > 3) {
-                  return <span key="ellipsis-start" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                }
-                if (pageNum === totalPages - 1 && page < totalPages - 2) {
-                  return <span key="ellipsis-end" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                }
-                return null;
-              })}
-
-              {/* Next Button */}
-              <button
-                onClick={() => handlePageChange(Math.min(totalPages, page + 1))}
-                disabled={page === totalPages || loading}
-                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                title="Next Page"
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-          )}
-        </div>
+        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+        <ShowMore shown={pendingCustomers.length} total={totalCount} loading={growing} onMore={() => showRows(pageSize + PAGE_STEP)} onAll={() => showRows(Math.max(totalCount, PAGE_STEP))} noun="shops waiting" />
       </div>
 
       {/* Verification Modal */}
@@ -493,42 +428,27 @@ export function PendingAccounts() {
               <form id="verifyForm" onSubmit={handleVerify} className="space-y-3.5 sm:space-y-4 pt-2.5 sm:pt-3 border-t border-slate-100">
                 {isOwnerStep ? (
                   <div className="p-3 sm:p-3.5 bg-emerald-50 border border-emerald-100 rounded-xl text-xs sm:text-[13px] text-emerald-800">
-                    Accounts Team has already signed off with pricing tier <strong className="uppercase">{(selectedCustomer.pricing_tier || "").replace(/_/g, " ")}</strong> and credit limit ₹{selectedCustomer.credit_limit?.toLocaleString()}.
+                    Accounts Team has already signed off with price grade <strong>{priceGradeLabel(selectedCustomer.pricing_tier)}</strong> and credit limit ₹{selectedCustomer.credit_limit?.toLocaleString()}.
                     Confirm final Owner approval to activate this account.
                   </div>
                 ) : (
                 <>
-                <h3 className="text-[10px] sm:text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">Assign Pricing Tier & Terms</h3>
+                <h3 className="text-[10px] sm:text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">Assign Price Grade & Terms</h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div>
-                    <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 mb-1 sm:mb-1.5">Pricing Tier <span className="text-red-500 font-bold">*</span></label>
+                    <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 mb-1 sm:mb-1.5">Price grade <span className="text-red-500 font-bold">*</span></label>
                     <select 
                       value={formData.pricing_tier} 
                       onChange={e => setFormData({...formData, pricing_tier: e.target.value})} 
                       className="w-full h-9 sm:h-10 px-3 py-1.5 sm:py-2 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 text-xs sm:text-sm bg-white text-slate-900 shadow-xs transition-all cursor-pointer"
                     >
-                      <option value="courier">Courier</option>
-                      <option value="stock_a">Stock A</option>
-                      <option value="stock_a_plus">Stock A+</option>
-                      <option value="stock_platinum">Stock Platinum</option>
+                      {PRICE_GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 mb-1 sm:mb-1.5">Stock Grade</label>
-                    <select 
-                      value={formData.stock_grade} 
-                      onChange={e => setFormData({...formData, stock_grade: e.target.value})} 
-                      className="w-full h-9 sm:h-10 px-3 py-1.5 sm:py-2 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 text-xs sm:text-sm bg-white text-slate-900 shadow-xs transition-all cursor-pointer"
-                    >
-                      <option value="Very Big">Very Big</option>
-                      <option value="Big">Big</option>
-                      <option value="Medium">Medium</option>
-                      <option value="Small">Small</option>
-                      <option value="Very Small">Very Small</option>
-                      <option value="Big Retailer">Big Retailer</option>
-                      <option value="Small Retailer">Small Retailer</option>
-                    </select>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 mb-1 sm:mb-1.5">Stock grades the shop may order</label>
+                    <AllowedGradesPicker value={formData.allowed_stock_grades} onChange={(list) => setFormData({ ...formData, allowed_stock_grades: list })} />
                   </div>
                   <div>
                     <label className="block text-xs sm:text-[13px] font-semibold text-slate-700 mb-1 sm:mb-1.5">Initial Account Status</label>
@@ -603,13 +523,13 @@ export function PendingAccounts() {
                   Cancel
                 </button>
                 <button
-                  disabled={isPending}
+                  disabled={isPending || (isOwnerStep && !isOwnerAdmin)}
                   type="submit"
                   form="verifyForm"
                   className="w-full sm:w-auto vw-btn-primary h-9 sm:h-10 px-5 text-xs sm:text-[13px] font-semibold flex items-center justify-center gap-2 rounded-xl cursor-pointer shadow-xs disabled:opacity-60"
                 >
                   {isPending ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
-                  {isOwnerAdmin ? "Direct Sign-Off & Activate" : (isOwnerStep ? "Owner Sign-Off & Activate" : "Verify & Send to Owner")}
+                  {isOwnerAdmin ? "Direct Sign-Off & Activate" : (isOwnerStep ? "Waiting for the Owner" : "Verify & Send to Owner")}
                 </button>
               </div>
             </div>

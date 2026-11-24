@@ -8,6 +8,8 @@ import { notify } from "@/lib/notify";
 import { productApi } from "@/services/productApi";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { lensTypeLabel } from "@/lib/terms";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
 export function AgingStock() {
   const [activeTab, setActiveTab] = useState("dead");
@@ -15,7 +17,9 @@ export function AgingStock() {
   const [search, setSearch] = useState("");
   const [items, setItems] = useState([]);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  // Long list: 50 rows at a time (manual 5.3).
+  const [pageSize, setPageSize] = useState(PAGE_STEP);
+  const [growing, setGrowing] = useState(false);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [kpis, setKpis] = useState({
@@ -33,9 +37,10 @@ export function AgingStock() {
   const [discountPrice, setDiscountPrice] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const loadData = async (targetPage = page, targetLimit = pageSize) => {
+  const loadData = async (targetPage = 1, targetLimit = pageSize, quiet = false) => {
     try {
-      setLoading(true);
+      if (quiet) setGrowing(true);
+      else setLoading(true);
       const res = await productApi.getAgingStock({
         tab: activeTab,
         search: search.trim(),
@@ -56,31 +61,27 @@ export function AgingStock() {
       notify.error(err.message || "Failed to load aging and dead stock data");
     } finally {
       setLoading(false);
+      setGrowing(false);
     }
   };
 
   useEffect(() => {
     setPage(1);
-    loadData(1, pageSize);
+    setPageSize(PAGE_STEP);
+    loadData(1, PAGE_STEP);
   }, [activeTab]);
 
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages && newPage !== page) {
-      setPage(newPage);
-      loadData(newPage, pageSize);
-    }
-  };
-
-  const handlePageSizeChange = (newPageSize) => {
-    setPageSize(newPageSize);
-    setPage(1);
-    loadData(1, newPageSize);
+  // Show 50 more / Show all: ask for more rows and keep the ones on screen meanwhile.
+  const showRows = (n) => {
+    setPageSize(n);
+    loadData(1, n, true);
   };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
-    loadData(1, pageSize);
+    setPageSize(PAGE_STEP);
+    loadData(1, PAGE_STEP);
   };
 
   const handleOpenClearance = (prod) => {
@@ -267,7 +268,7 @@ export function AgingStock() {
                   </td>
 
                   <td className="px-5 py-4">
-                    <div className="font-semibold text-slate-800">{prod.lens_type} ({prod.index || "1.56"})</div>
+                    <div className="font-semibold text-slate-800">{lensTypeLabel(prod.lens_type)} ({prod.index || "1.56"})</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">Coating: {prod.coating || "Standard"}</div>
                   </td>
 
@@ -338,83 +339,8 @@ export function AgingStock() {
           </table>
         </div>
 
-        {/* Smart Server-Side Pagination Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500 text-center sm:text-left">
-            <span>
-              Showing <strong className="font-semibold text-slate-700">{totalCount === 0 ? 0 : (page - 1) * pageSize + 1}</strong> to <strong className="font-semibold text-slate-700">{Math.min(page * pageSize, totalCount)}</strong> of <strong className="font-semibold text-slate-700">{totalCount.toLocaleString("en-IN")}</strong> products
-            </span>
-            <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-              <span className="text-slate-400">Rows:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => handlePageSizeChange(Number(e.target.value))}
-                className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
-            </div>
-          </div>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              {/* Prev Button */}
-              <button
-                onClick={() => handlePageChange(Math.max(1, page - 1))}
-                disabled={page === 1 || loading}
-                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                title="Previous Page"
-              >
-                <ChevronLeft size={15} />
-              </button>
-
-              {/* Page Number Buttons */}
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                if (
-                  pageNum === 1 ||
-                  pageNum === totalPages ||
-                  Math.abs(pageNum - page) <= 1
-                ) {
-                  return (
-                    <button
-                      key={pageNum}
-                      onClick={() => handlePageChange(pageNum)}
-                      disabled={loading}
-                      className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                        page === pageNum
-                          ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      {pageNum}
-                    </button>
-                  );
-                }
-
-                if (pageNum === 2 && page > 3) {
-                  return <span key="ellipsis-start" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                }
-                if (pageNum === totalPages - 1 && page < totalPages - 2) {
-                  return <span key="ellipsis-end" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                }
-                return null;
-              })}
-
-              {/* Next Button */}
-              <button
-                onClick={() => handlePageChange(Math.min(totalPages, page + 1))}
-                disabled={page === totalPages || loading}
-                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                title="Next Page"
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-          )}
-        </div>
+        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+        <ShowMore shown={items.length} total={totalCount} loading={growing} onMore={() => showRows(pageSize + PAGE_STEP)} onAll={() => showRows(Math.max(totalCount, PAGE_STEP))} noun="products" />
       </div>
 
       {/* Clearance & Re-order Lock Modal */}

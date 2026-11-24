@@ -9,8 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { OrderActions } from "./components/OrderActions";
 import { orderApi } from "@/services/orderApi";
 import { notify } from "@/lib/notify";
+import { priceGradeLabel } from "@/lib/terms";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 const STATUS_CONFIG = {
   pending: { label: "New Order", bg: "bg-blue-100", text: "text-blue-700", border: "border-blue-200" },
@@ -60,6 +63,8 @@ function StatusBadge({ status, reason, trackingId, isBackorder, backorderReason 
 }
 
 export function Orders() {
+  // Warehouse, dispatch and customer care never see money (manual section 4).
+  const seesMoney = hasPermission("VIEW_PRICES");
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -100,12 +105,15 @@ export function Orders() {
     setCurrentPage(1);
   }, [activeTab, filterDate, urgentOnly, pageSize]);
 
+  // Long list: 50 rows at a time (manual 5.3); back to 50 when a filter or the search changes.
+  const pager = useShowMore([activeTab, filterDate, urgentOnly, debouncedSearch]);
+
   const fetchOrders = async () => {
-    setLoading(true);
+    if (!pager.growing) setLoading(true);
     try {
       const res = await orderApi.getOrderList({
-        page: currentPage,
-        limit: pageSize,
+        page: 1,
+        limit: pager.limit,
         status: activeTab,
         urgentOnly,
         filterDate,
@@ -161,12 +169,13 @@ export function Orders() {
       setTotalPages(1);
     } finally {
       setLoading(false);
+      pager.done();
     }
   };
 
   useEffect(() => {
     fetchOrders();
-  }, [currentPage, pageSize, activeTab, filterDate, urgentOnly, debouncedSearch]);
+  }, [pager.limit, activeTab, filterDate, urgentOnly, debouncedSearch]);
 
   const counts = tabCounts;
 
@@ -283,7 +292,7 @@ export function Orders() {
             o.customer_id?.state || "",
             o.customer_id?.address || "",
             o.customer_id?.gst_no || "Unregistered",
-            (o.customer_id?.pricing_tier || "STANDARD").replace(/_/g, " ").toUpperCase(),
+            priceGradeLabel(o.customer_id?.pricing_tier, ""),
             placedByName,
             statusLabel,
             String(o.order_type || "parcel").toUpperCase(),
@@ -343,6 +352,7 @@ export function Orders() {
           <p className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 sm:mt-1 truncate sm:whitespace-normal">
             Track order status, allocate lens stock, manage urgent picks, and handle backorders.
           </p>
+          <BusinessScopeNote subject="orders" />
         </div>
         <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
           <button 
@@ -541,20 +551,6 @@ export function Orders() {
             </div>
           </div>
 
-          {/* Right info / Page Size */}
-          <div className="flex items-center justify-between sm:justify-end gap-2.5 text-[11px] sm:text-xs text-slate-500 pt-2 lg:pt-0 border-t border-slate-200/60 lg:border-0">
-            <span>Rows per page:</span>
-            <Select value={String(pageSize)} onValueChange={(val) => setPageSize(Number(val))}>
-              <SelectTrigger className="h-8 w-[65px] sm:w-[70px] rounded-lg text-xs border-slate-200 bg-white shadow-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="10">10</SelectItem>
-                <SelectItem value="20">20</SelectItem>
-                <SelectItem value="50">50</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
         </div>
 
         {/* Table */}
@@ -567,7 +563,7 @@ export function Orders() {
                 <th className="py-2.5 sm:py-3 px-3 sm:px-4">Date & Time</th>
                 <th className="py-2.5 sm:py-3 px-3 sm:px-4">Stock / Items</th>
                 <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-center">Status</th>
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-right">Amount</th>
+                {seesMoney && <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-right">Amount</th>}
                 <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-right">Action</th>
               </tr>
             </thead>
@@ -647,12 +643,14 @@ export function Orders() {
                     </td>
 
                     {/* Amount */}
+                    {seesMoney && (
                     <td className="py-2.5 sm:py-3.5 px-3 sm:px-4 text-right">
                       <div className="font-bold text-slate-800 text-[11px] sm:text-xs md:text-[14px] font-mono">
                         ₹{Number(o.amount || 0).toLocaleString('en-IN')}
                       </div>
                       {o.isUrgent && <div className="text-[9px] sm:text-[10px] text-rose-500 font-medium mt-0.5">+ Express Fee</div>}
                     </td>
+                    )}
 
                     {/* Action */}
                     <td className="py-2.5 sm:py-3.5 px-3 sm:px-4 whitespace-nowrap text-right">
@@ -688,86 +686,8 @@ export function Orders() {
           </table>
         </div>
 
-        {/* Smart Server-Side Pagination Bar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500 text-center sm:text-left">
-            <span>
-              Showing <strong className="font-semibold text-slate-700">{totalOrders === 0 ? 0 : startIndex + 1}</strong> to <strong className="font-semibold text-slate-700">{endIndex}</strong> of <strong className="font-semibold text-slate-700">{totalOrders.toLocaleString("en-IN")}</strong> orders
-            </span>
-            <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-              <span className="text-slate-400">Rows:</span>
-              <select
-                value={pageSize}
-                onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-                className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500"
-              >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
-              </select>
-            </div>
-          </div>
-
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              {/* Prev Button */}
-              <button
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1 || loading}
-                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                title="Previous Page"
-              >
-                <ChevronLeft size={15} />
-              </button>
-
-              {/* Page Number Buttons */}
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                if (
-                  pageNum === 1 ||
-                  pageNum === totalPages ||
-                  Math.abs(pageNum - currentPage) <= 1
-                ) {
-                  return (
-                    <button
-                      key={pageNum}
-                      onClick={() => setCurrentPage(pageNum)}
-                      disabled={loading}
-                      className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                        currentPage === pageNum
-                          ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      {pageNum}
-                    </button>
-                  );
-                }
-
-                if (pageNum === 2 && currentPage > 3) {
-                  return <span key="ellipsis-start" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                }
-                if (pageNum === totalPages - 1 && currentPage < totalPages - 2) {
-                  return <span key="ellipsis-end" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                }
-                return null;
-              })}
-
-              {/* Next Button */}
-              <button
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages || loading}
-                className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                title="Next Page"
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-          )}
-        </div>
+        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+        <ShowMore shown={orders.length} total={totalOrders} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(totalOrders)} noun="orders" />
 
       </div>
     </>

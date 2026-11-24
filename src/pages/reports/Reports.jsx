@@ -5,6 +5,9 @@ import { Link } from '@tanstack/react-router';
 import { reportService } from "@/services/reportService";
 import { getItem } from "@/services/storage";
 import "@/styles/veriwide.css";
+import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
+import { inr } from "@/lib/format";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 const DATE_RANGE_LABELS = {
   today: "Today",
@@ -45,7 +48,6 @@ const TERM_LABELS = { cash: "Cash", "1_week": "1 Week", "1_month": "1 Month", cr
 const BUCKET_LABELS = { "0_30": "0–30 days", "31_60": "31–60 days", "61_90": "61–90 days", "90_plus": "90+ days" };
 const BAND_LABELS = { below_50: "Below 50%", "50_to_80": "50–80%", "80_to_100": "80–100%", over_100: "Over limit" };
 
-const inr = (n) => "₹" + Math.round(n || 0).toLocaleString("en-IN");
 const daysText = (d) => (d === null || d === undefined ? "—" : `${d} day${d === 1 ? "" : "s"}`);
 
 export function Reports() {
@@ -57,7 +59,8 @@ export function Reports() {
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerFilter, setCustomerFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 5;
+  // Long list: 50 rows at a time (manual 5.3); back to 50 when the search, filter or business changes.
+  const pager = useShowMore([customerSearch, customerFilter, entity]);
 
   const [kpis, setKpis] = useState(null);
   const [revenueData, setRevenueData] = useState([]);
@@ -161,9 +164,9 @@ export function Reports() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setLoadingCustomers(true);
+      if (!pager.growing) setLoadingCustomers(true);
       try {
-        const res = await reportService.getCustomerAnalytics({ search: customerSearch, page: currentPage, limit: itemsPerPage, filter: customerFilter, ...(entity ? { entity } : {}) });
+        const res = await reportService.getCustomerAnalytics({ search: customerSearch, page: 1, limit: pager.limit, filter: customerFilter, ...(entity ? { entity } : {}) });
         if (cancelled) return;
         setCustomers(res.data?.customers || []);
         setCustomersTotal(res.data?.total || 0);
@@ -172,11 +175,12 @@ export function Reports() {
         console.error("Could not load customer analytics:", err);
         if (!cancelled) { setCustomers([]); setCustomersTotal(0); setCustomersTotalPages(1); }
       } finally {
-        if (!cancelled) setLoadingCustomers(false);
+        if (!cancelled) { setLoadingCustomers(false); pager.done(); }
       }
     })();
     return () => { cancelled = true; };
-  }, [customerSearch, currentPage, customerFilter, entity]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerSearch, pager.limit, customerFilter, entity]);
 
   // Reset to page 1 whenever the search term, filter or business changes
   useEffect(() => { setCurrentPage(1); }, [customerSearch, customerFilter, entity]);
@@ -256,15 +260,6 @@ export function Reports() {
     };
   }, [khataView, khataViewData, khataStatus]);
 
-  const pageButtons = useMemo(() => {
-    const pages = [];
-    for (let p = 1; p <= customersTotalPages; p++) {
-      if (p === 1 || p === customersTotalPages || Math.abs(p - currentPage) <= 1) pages.push(p);
-      else if (pages[pages.length - 1] !== "...") pages.push("...");
-    }
-    return pages;
-  }, [customersTotalPages, currentPage]);
-
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
       return (
@@ -311,6 +306,7 @@ export function Reports() {
             <BarChart3 className="text-blue-600" /> Analytics & Reports
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">Comprehensive overview of sales, matrix inventory, and khata (ledger) performance.</p>
+          <BusinessScopeNote subject="sales and reports" />
         </div>
         <div className="flex items-center gap-3 w-full sm:w-auto">
           {isShared && (
@@ -666,7 +662,7 @@ export function Reports() {
                     <Link to={`/reports/${customer.id}`} className="font-bold text-[14px] text-blue-600 hover:underline">{customer.name}</Link>
                     <div className="text-[12px] text-slate-500 mt-0.5">{customer.city} • {customer.users} Sub-account{customer.users === 1 ? "" : "s"}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
-                      {[customer.accountStatus, customer.stockGrade, customer.paymentGrade && customer.paymentGrade !== "Normal" ? `Payment: ${customer.paymentGrade}` : null].filter(Boolean).join(" • ")}
+                      {[customer.accountStatus, customer.stockGrade, customer.paymentGrade && customer.paymentGrade !== "Good" ? `Payment: ${customer.paymentGrade}` : null].filter(Boolean).join(" • ")}
                       {customer.creditUsedPercent !== null && customer.creditUsedPercent !== undefined && (
                         <span className={customer.creditUsedPercent >= 80 ? "text-rose-600 font-bold" : ""}> • Credit used {customer.creditUsedPercent}%</span>
                       )}
@@ -706,39 +702,8 @@ export function Reports() {
             </tbody>
           </table>
         </div>
-        {/* Pagination Controls */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3 text-[13px] text-slate-500">
-          <div>
-            Showing <span className="font-bold text-slate-800">{customersTotal === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1}</span> to <span className="font-bold text-slate-800">{Math.min(currentPage * itemsPerPage, customersTotal)}</span> of <span className="font-bold text-slate-800">{customersTotal}</span> entries
-          </div>
-          <div className="flex gap-1 flex-wrap">
-            <button
-              disabled={currentPage === 1}
-              onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-              className="px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded disabled:opacity-50 disabled:cursor-not-allowed font-medium text-slate-600"
-            >
-              Prev
-            </button>
-            {pageButtons.map((p, i) => p === "..." ? (
-              <span key={`e${i}`} className="px-2 py-1.5 text-slate-400">…</span>
-            ) : (
-              <button
-                key={p}
-                onClick={() => setCurrentPage(p)}
-                className={`px-3 py-1.5 rounded font-bold border ${currentPage === p ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
-              >
-                {p}
-              </button>
-            ))}
-            <button
-              disabled={currentPage === customersTotalPages || customersTotalPages === 0}
-              onClick={() => setCurrentPage(prev => Math.min(customersTotalPages, prev + 1))}
-              className="px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 rounded disabled:opacity-50 disabled:cursor-not-allowed font-medium text-slate-600"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+        <ShowMore shown={customers.length} total={customersTotal} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(customersTotal)} noun="customers" />
       </div>
     </>
   );

@@ -5,15 +5,16 @@ import { hasPermission } from "@/lib/permissions";
 import { getItem } from "@/services/storage";
 import { customerService } from "@/services/customerService";
 import { brandApi, productApi } from "@/services/productApi";
+import { lensTypeLabel, priceGradeLabel } from "@/lib/terms";
 
-// Who can do what with a special (negotiated) price:
-// - Owner, or staff with APPROVE_DISCOUNT / MANAGE_PRICING (not Sales / Accounts): set it directly.
-// - Sales, Accounts, or anyone with REQUEST_DISCOUNT: send a request for approval.
+// Who can do what with a special (negotiated) price (manual Appendix A):
+// - Owner and Accounts (APPROVE_DISCOUNT / MANAGE_PRICING): set it directly.
+// - Salespeople and account managers (REQUEST_DISCOUNT): send a request; Accounts or the Owner decides.
 export function getNegotiatedPriceMode() {
   const user = getItem("admin_user");
   const role = (user?.role?.name || user?.role || "").toString().toLowerCase();
   if (role === "admin") return "direct";
-  if (role === "sales" || role === "accounts") return hasPermission("REQUEST_DISCOUNT") ? "request" : "none";
+  if (role === "sales" || role === "account_manager") return hasPermission("REQUEST_DISCOUNT") ? "request" : "none";
   if (hasPermission(["APPROVE_DISCOUNT", "MANAGE_PRICING"])) return "direct";
   if (hasPermission("REQUEST_DISCOUNT")) return "request";
   return "none";
@@ -39,7 +40,6 @@ export const productLabel = (p) =>
 // Brand → (optional power filter) → product → special rate. Calls onSaved() after a save/request.
 export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSaved }) {
   const mode = getNegotiatedPriceMode();
-  const isRole = (name) => ((getItem("admin_user")?.role?.name || "").toLowerCase() === name);
 
   const [brands, setBrands] = useState([]);
   const [brand, setBrand] = useState("");
@@ -112,7 +112,7 @@ export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSav
           reason: note.trim(),
         });
         if (res.error === false) {
-          notify.success(isRole("accounts") ? "Special price sent for Owner approval." : "Special price request sent for approval.");
+          notify.success("Special price request sent for approval.");
           reset();
           onSaved && onSaved();
         } else {
@@ -176,14 +176,14 @@ export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSav
 
       {selected && (
         <div className="p-3 bg-white border border-slate-200 rounded-lg grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-[12px]">
-          <div><span className="text-slate-500 block text-[11px]">Lens type</span><strong className="text-slate-800">{selected.lens_type || "—"}</strong></div>
+          <div><span className="text-slate-500 block text-[11px]">Lens type</span><strong className="text-slate-800">{lensTypeLabel(selected.lens_type)}</strong></div>
           <div><span className="text-slate-500 block text-[11px]">Index / Base / Coating</span><strong className="text-slate-800">{[selected.index, selected.base, selected.coating].filter(Boolean).join(" / ")}</strong></div>
           <div><span className="text-slate-500 block text-[11px]">SPH range</span><strong className="text-slate-800">{rangeText(selected.min_sph, selected.max_sph)}</strong></div>
           <div><span className="text-slate-500 block text-[11px]">CYL range</span><strong className="text-slate-800">{rangeText(selected.min_cyl, selected.max_cyl)}</strong></div>
           {selected.min_add != null && selected.max_add != null && (
             <div><span className="text-slate-500 block text-[11px]">ADD range</span><strong className="text-slate-800">{rangeText(selected.min_add, selected.max_add)}</strong></div>
           )}
-          <div><span className="text-slate-500 block text-[11px]">Standard rate ({pricingTier})</span><strong className="text-slate-800">₹{tierPrice ?? "—"}</strong></div>
+          <div><span className="text-slate-500 block text-[11px]">Standard rate ({priceGradeLabel(pricingTier)})</span><strong className="text-slate-800">₹{tierPrice ?? "—"}</strong></div>
           <div><span className="text-slate-500 block text-[11px]">Minimum floor price</span><strong className="text-indigo-600">₹{floor ?? "None"}</strong></div>
           <div className="col-span-2 sm:col-span-4 text-[11px] text-slate-400">The special price applies to every power of this product for this customer.</div>
         </div>
@@ -207,7 +207,7 @@ export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSav
             className={`w-full h-[38px] flex items-center justify-center gap-1.5 text-[12px] font-semibold text-white rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${mode === "direct" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-indigo-600 hover:bg-indigo-700"}`}
           >
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-            {mode === "direct" ? "Set Special Rate" : isRole("accounts") ? "Submit for Owner Approval" : "Request Special Rate"}
+            {mode === "direct" ? "Set Special Rate" : "Request Special Rate"}
           </button>
         </div>
       </div>

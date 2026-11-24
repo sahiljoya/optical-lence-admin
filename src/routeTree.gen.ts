@@ -30,7 +30,9 @@ import { Route as AdminReturnsRouteImport } from './routes/_admin.returns'
 import { Route as AdminReviewQueueRouteImport } from './routes/_admin.review-queue'
 import { Route as AdminSettingsRouteImport } from './routes/_admin.settings'
 import { Route as AdminSupportRouteImport } from './routes/_admin.support'
+import { Route as AdminTasksRouteImport } from './routes/_admin.tasks'
 import { Route as AdminCustomerIdRouteImport } from './routes/_admin.customer.$id'
+import { Route as AdminDashboardKindRouteImport } from './routes/_admin.dashboard.$kind'
 import { Route as AdminOrdersIdRouteImport } from './routes/_admin.orders_.$id'
 import { Route as AdminOrdersNewRouteImport } from './routes/_admin.orders_.new'
 import { Route as AdminProductsIdRouteImport } from './routes/_admin.products_.$id'
@@ -155,9 +157,19 @@ const AdminSupportRoute = AdminSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminTasksRoute = AdminTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminCustomerIdRoute = AdminCustomerIdRouteImport.update({
   id: '/customer/$id',
   path: '/customer/$id',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminDashboardKindRoute = AdminDashboardKindRouteImport.update({
+  id: '/dashboard/$kind',
+  path: '/dashboard/$kind',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminOrdersIdRoute = AdminOrdersIdRouteImport.update({
@@ -280,7 +292,9 @@ export interface FileRoutesByFullPath {
   '/review-queue': typeof AdminReviewQueueRoute
   '/settings': typeof AdminSettingsRoute
   '/support': typeof AdminSupportRoute
+  '/tasks': typeof AdminTasksRoute
   '/customer/$id': typeof AdminCustomerIdRoute
+  '/dashboard/$kind': typeof AdminDashboardKindRoute
   '/orders/$id': typeof AdminOrdersIdRoute
   '/orders/new': typeof AdminOrdersNewRoute
   '/products/$id': typeof AdminProductsIdRoute
@@ -320,8 +334,10 @@ export interface FileRoutesByTo {
   '/review-queue': typeof AdminReviewQueueRoute
   '/settings': typeof AdminSettingsRoute
   '/support': typeof AdminSupportRoute
+  '/tasks': typeof AdminTasksRoute
   '/': typeof AdminIndexRoute
   '/customer/$id': typeof AdminCustomerIdRoute
+  '/dashboard/$kind': typeof AdminDashboardKindRoute
   '/orders/$id': typeof AdminOrdersIdRoute
   '/orders/new': typeof AdminOrdersNewRoute
   '/products/$id': typeof AdminProductsIdRoute
@@ -363,8 +379,10 @@ export interface FileRoutesById {
   '/_admin/review-queue': typeof AdminReviewQueueRoute
   '/_admin/settings': typeof AdminSettingsRoute
   '/_admin/support': typeof AdminSupportRoute
+  '/_admin/tasks': typeof AdminTasksRoute
   '/_admin/': typeof AdminIndexRoute
   '/_admin/customer/$id': typeof AdminCustomerIdRoute
+  '/_admin/dashboard/$kind': typeof AdminDashboardKindRoute
   '/_admin/orders_/$id': typeof AdminOrdersIdRoute
   '/_admin/orders_/new': typeof AdminOrdersNewRoute
   '/_admin/products_/$id': typeof AdminProductsIdRoute
@@ -407,7 +425,9 @@ export interface FileRouteTypes {
     | '/review-queue'
     | '/settings'
     | '/support'
+    | '/tasks'
     | '/customer/$id'
+    | '/dashboard/$kind'
     | '/orders/$id'
     | '/orders/new'
     | '/products/$id'
@@ -447,8 +467,10 @@ export interface FileRouteTypes {
     | '/review-queue'
     | '/settings'
     | '/support'
+    | '/tasks'
     | '/'
     | '/customer/$id'
+    | '/dashboard/$kind'
     | '/orders/$id'
     | '/orders/new'
     | '/products/$id'
@@ -489,8 +511,10 @@ export interface FileRouteTypes {
     | '/_admin/review-queue'
     | '/_admin/settings'
     | '/_admin/support'
+    | '/_admin/tasks'
     | '/_admin/'
     | '/_admin/customer/$id'
+    | '/_admin/dashboard/$kind'
     | '/_admin/orders_/$id'
     | '/_admin/orders_/new'
     | '/_admin/products_/$id'
@@ -665,11 +689,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSupportRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/tasks': {
+      id: '/_admin/tasks'
+      path: '/tasks'
+      fullPath: '/tasks'
+      preLoaderRoute: typeof AdminTasksRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/customer/$id': {
       id: '/_admin/customer/$id'
       path: '/customer/$id'
       fullPath: '/customer/$id'
       preLoaderRoute: typeof AdminCustomerIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/dashboard/$kind': {
+      id: '/_admin/dashboard/$kind'
+      path: '/dashboard/$kind'
+      fullPath: '/dashboard/$kind'
+      preLoaderRoute: typeof AdminDashboardKindRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/orders_/$id': {
@@ -820,8 +858,10 @@ interface AdminRouteChildren {
   AdminReviewQueueRoute: typeof AdminReviewQueueRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminSupportRoute: typeof AdminSupportRoute
+  AdminTasksRoute: typeof AdminTasksRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCustomerIdRoute: typeof AdminCustomerIdRoute
+  AdminDashboardKindRoute: typeof AdminDashboardKindRoute
   AdminOrdersIdRoute: typeof AdminOrdersIdRoute
   AdminOrdersNewRoute: typeof AdminOrdersNewRoute
   AdminProductsIdRoute: typeof AdminProductsIdRoute
@@ -861,8 +901,10 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminReviewQueueRoute: AdminReviewQueueRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminSupportRoute: AdminSupportRoute,
+  AdminTasksRoute: AdminTasksRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCustomerIdRoute: AdminCustomerIdRoute,
+  AdminDashboardKindRoute: AdminDashboardKindRoute,
   AdminOrdersIdRoute: AdminOrdersIdRoute,
   AdminOrdersNewRoute: AdminOrdersNewRoute,
   AdminProductsIdRoute: AdminProductsIdRoute,

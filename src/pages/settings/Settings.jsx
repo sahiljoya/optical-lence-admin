@@ -6,12 +6,17 @@ import { warehouseApi } from "@/services/productApi";
 import { settingsService } from "@/services/settingsService";
 import { courierService } from "@/services/courierService";
 import { AddCourierModal } from "@/components/settings/AddCourierModal";
+import { StockRulesCard } from "@/components/settings/StockRulesCard";
+import { PeopleRulesCard } from "@/components/settings/PeopleRulesCard";
+import { roleLabel } from "@/lib/terms";
 import "@/styles/veriwide.css";
+import { useConfirm } from "@/hooks/useConfirm";
 
 const formatPermissionLabel = (perm) =>
   perm.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
 export function Settings() {
+  const { confirm, confirmDialog } = useConfirm();
   const [activeTab, setActiveTab] = useState("users");
 
   // Data State
@@ -271,7 +276,7 @@ export function Settings() {
     if (user.role && user.role.name === "admin") {
       return notify.warning("Owner accounts are protected and cannot be removed here.");
     }
-    if (!window.confirm(`Are you sure you want to deactivate ${user.name}?`)) return;
+    if (!(await confirm(`${user.name} will not be able to sign in.`, { title: `Deactivate ${user.name}?`, acceptLabel: "Deactivate", danger: true }))) return;
     try {
       await userService.updateEmployee({ userId: user.id, is_active: false });
       notify.success(`${user.name} has been deactivated.`);
@@ -339,7 +344,7 @@ export function Settings() {
     if (admins.some(a => a.role?._id === role.id)) {
       return notify.warning(`Cannot delete role. There are users currently assigned to ${role.name}.`);
     }
-    if (!window.confirm(`Are you sure you want to delete the ${role.name} role?`)) return;
+    if (!(await confirm("This role will be removed.", { title: `Delete the ${role.name} role?`, acceptLabel: "Delete role", danger: true }))) return;
     try {
       await userService.deleteRole(role.id);
       notify.success("Role deleted.");
@@ -418,7 +423,7 @@ export function Settings() {
   };
 
   const handleDeleteRack = async (floor, rack) => {
-    if (!window.confirm(`Are you sure you want to completely remove Rack ${rack} (Floor ${floor})? This permanently deletes all its box locations.`)) return;
+    if (!(await confirm("All its box locations are deleted for good.", { title: `Remove Rack ${rack} (Floor ${floor})?`, acceptLabel: "Remove rack", danger: true }))) return;
     try {
       const res = await warehouseApi.deleteRack({ floor, rack });
       if (res.error === false) {
@@ -565,7 +570,7 @@ export function Settings() {
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2">
                           <ShieldCheck size={14} className={isOwner ? 'text-rose-500' : 'text-blue-500'} />
-                          <span className="font-semibold text-[13px] text-slate-800">{admin.role?.name || "Unknown Role"}</span>
+                          <span className="font-semibold text-[13px] text-slate-800">{roleLabel(admin.role?.name)}</span>
                         </div>
                       </td>
                       <td className="px-5 py-4 text-center">
@@ -619,7 +624,7 @@ export function Settings() {
                   <div className="flex items-start justify-between mb-2">
                     <h3 className="font-black text-[16px] text-slate-900 flex items-center gap-2">
                       {isAdminRole ? <ShieldAlert className="text-rose-500" /> : <ShieldCheck className="text-indigo-500" />}
-                      {role.name}
+                      {roleLabel(role.name)}
                     </h3>
                     <div className="flex gap-1">
                       {!isAdminRole && (
@@ -824,6 +829,12 @@ export function Settings() {
               )}
             </div>
 
+            {/* Stock grades & refill alert */}
+            <StockRulesCard />
+
+            {/* Who sees which customers */}
+            <PeopleRulesCard />
+
             {/* Courier Companies Card */}
             <div className="vw-card overflow-hidden h-fit">
               <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3">
@@ -931,7 +942,7 @@ export function Settings() {
                   className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[13px] font-medium focus:outline-none focus:border-blue-500"
                 >
                   {roles.filter(r => r.name !== "admin").map(r => (
-                    <option key={r.id} value={r.id}>{r.name}</option>
+                    <option key={r.id} value={r.id}>{roleLabel(r.name)}</option>
                   ))}
                 </select>
               </div>
@@ -1169,6 +1180,7 @@ export function Settings() {
           </div>
         </div>
       )}
+      {confirmDialog}
     </>
   );
 }

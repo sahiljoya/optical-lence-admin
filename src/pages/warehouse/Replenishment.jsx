@@ -7,18 +7,15 @@ import { LocationPicker, ShelfLocationPicker } from "@/components/common/Locatio
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
 import { formatCartonBreakdown, formatCartonFull, toPieces, PIECES_PER_CARTON, PIECES_PER_DIBBA } from "@/lib/utils";
-import { buildGridFromCells, cellKey, formatPower } from "../products/matrixHelpers";
+import { buildGridFromCells, cellKey } from "../products/matrixHelpers";
 import "@/styles/veriwide.css";
+import { lensTypeLabel } from "@/lib/terms";
+import { formatPower as formatPowerText } from "@/lib/power";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
 const GODOWN_LABEL = { running_stock: "Running Stock", reserve_godown_1: "Reserve (Godown 1)", godown_2_offsite: "Godown 2 (Off-site)" };
 
-function powerLabel(p) {
-  const parts = [`SPH ${p.sph}`];
-  if (p.cyl !== null && p.cyl !== undefined) parts.push(`CYL ${p.cyl}`);
-  if (p.axis) parts.push(`X${p.axis}`);
-  if (p.add) parts.push(`ADD +${p.add}`);
-  return parts.join(" ");
-}
+const powerLabel = (p) => formatPowerText(p);
 
 function ProductPicker({ value, onSelect }) {
   const [query, setQuery] = useState("");
@@ -70,7 +67,7 @@ function ProductPicker({ value, onSelect }) {
           ) : results.map(p => (
             <button key={p._id} type="button" onClick={() => { onSelect(p); setQuery(""); setOpen(false); }} className="w-full text-left px-3 py-2 hover:bg-slate-50 text-[13px] border-b border-slate-50 last:border-0">
               <div className="font-bold text-slate-800">{p.brand} <span className="text-slate-400 font-normal">{p.product_code}</span></div>
-              <div className="text-[11px] text-slate-500">{p.lens_type} · SPH {p.min_sph} to {p.max_sph}</div>
+              <div className="text-[11px] text-slate-500">{lensTypeLabel(p.lens_type)} · SPH {p.min_sph} to {p.max_sph}</div>
             </button>
           ))}
         </div>
@@ -81,6 +78,8 @@ function ProductPicker({ value, onSelect }) {
 
 function LowStockAlertsTab({ racks }) {
   const [alerts, setAlerts] = useState([]);
+  // Long list: 50 rows at a time (manual 5.3).
+  const [shownAlerts, setShownAlerts] = useState(PAGE_STEP);
   const [loading, setLoading] = useState(true);
   const [refillTarget, setRefillTarget] = useState(null);
   const [fromLocationId, setFromLocationId] = useState("");
@@ -158,7 +157,7 @@ function LowStockAlertsTab({ racks }) {
                 </tr>
               </thead>
               <tbody>
-                {alerts.map((a, idx) => (
+                {alerts.slice(0, shownAlerts).map((a, idx) => (
                   <tr key={idx} className="hover:bg-slate-50/50">
                     <td className="p-3 border-b border-slate-100">
                       <div className="font-bold text-slate-800">{a.brand}</div>
@@ -195,6 +194,8 @@ function LowStockAlertsTab({ racks }) {
                 ))}
               </tbody>
             </table>
+            {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+            <ShowMore shown={Math.min(shownAlerts, alerts.length)} total={alerts.length} onMore={() => setShownAlerts((s) => s + PAGE_STEP)} onAll={() => setShownAlerts(Math.max(alerts.length, PAGE_STEP))} noun="powers" />
           </div>
         )}
       </div>
@@ -264,7 +265,7 @@ function CartonCounterModal({ cell, initialValue = 0, onApply, onClose }) {
               <Calculator size={17} /> Carton & Dibba Calculator
             </h3>
             <p className="text-[11px] text-blue-100 font-mono mt-0.5">
-              Power: SPH {formatPower(cell.sph)} {cell.cyl !== null && cell.cyl !== undefined ? `CYL ${formatPower(cell.cyl)}` : ""}
+              Power: {formatPowerText(cell)}
             </p>
           </div>
           <button onClick={onClose} className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10">
@@ -559,7 +560,7 @@ function ReceiveProductMatrixModal({ product, racks, onClose }) {
                 <span className="font-black text-slate-900 text-lg">{product.brand}</span>
                 <span className="text-slate-400 font-mono text-sm">{product.product_code}</span>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-700 uppercase">
-                  {product.lens_type}
+                  {lensTypeLabel(product.lens_type)}
                 </span>
               </div>
               <p className="text-[12px] text-slate-500 mt-0.5">
@@ -1025,7 +1026,7 @@ function ReceiveStockTab({ racks }) {
                         {p.brand}
                       </span>
                       <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 uppercase">
-                        {p.lens_type}
+                        {lensTypeLabel(p.lens_type)}
                       </span>
                     </div>
 

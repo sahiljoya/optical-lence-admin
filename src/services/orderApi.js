@@ -19,6 +19,7 @@ export const orderApi = {
   confirmOrder: (orderId, allowPartial) => makeRequestAuth("post", "/admin/order/confirm", { orderId, allowPartial }),
   holdOrder: (orderId) => makeRequestAuth("post", "/admin/order/hold", { orderId }),
   cancelOrder: (orderId) => makeRequestAuth("post", "/admin/order/cancel", { orderId }),
+  setItemStockNote: (orderId, payload) => makeRequestAuth("post", `/admin/order/${orderId}/item-stock-note`, payload),
   removeUrgent: (orderId) => makeRequestAuth("post", "/admin/order/remove-urgent", { orderId }),
   createOrder: (data) => makeRequestAuth("post", "/admin/order/create", data),
   getRecentOrders: () => makeRequestAuth("get", "/admin/dashboard/recent-orders"),

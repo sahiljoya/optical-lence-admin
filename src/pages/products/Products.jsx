@@ -13,7 +13,10 @@ import { ImportProductsModal } from "@/components/products/ImportProductsModal";
 import { UploadMatrixModal } from "@/components/products/UploadMatrixModal";
 import { EditBrandModal } from "@/components/products/EditBrandModal";
 import { hasPermission } from "@/lib/permissions";
+import { signedPower } from "@/lib/power";
 import "@/styles/veriwide.css";
+import { lensTypeLabel } from "@/lib/terms";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 const displayPower = (val) => {
   if (val === null || val === undefined || isNaN(val)) return "0.00";
@@ -21,11 +24,39 @@ const displayPower = (val) => {
   return num > 0 ? `+${num.toFixed(2)}` : num.toFixed(2);
 };
 
+const formatProductRange = (product) => {
+  if (!product) return "";
+  if (product.range_label && String(product.range_label).trim()) {
+    return String(product.range_label).trim();
+  }
+  const minSph = product.min_sph;
+  const maxSph = product.max_sph;
+  if (minSph !== undefined && minSph !== null && maxSph !== undefined && maxSph !== null) {
+    const minCyl = product.min_cyl;
+    const maxCyl = product.max_cyl;
+    const sphPart = minSph === maxSph ? signedPower(minSph) : `${signedPower(minSph)} to ${signedPower(maxSph)}`;
+    let cylPart = "";
+    if (minCyl !== undefined && minCyl !== null && (minCyl !== 0 || (maxCyl !== undefined && maxCyl !== null && maxCyl !== 0))) {
+      cylPart = minCyl === maxCyl ? ` · CYL ${signedPower(minCyl)}` : ` · CYL ${signedPower(minCyl)} to ${signedPower(maxCyl)}`;
+    }
+    const minAdd = product.min_add;
+    const maxAdd = product.max_add;
+    let addPart = "";
+    if (minAdd !== undefined && minAdd !== null) {
+      addPart = minAdd === maxAdd ? ` · ADD ${signedPower(minAdd)}` : ` · ADD ${signedPower(minAdd)} to ${signedPower(maxAdd)}`;
+    }
+    return `SPH ${sphPart}${cylPart}${addPart}`;
+  }
+  return "";
+};
+
 const isProgressiveFamily = (lensType) => {
   return lensType === "Progressive" || lensType === "KT" || lensType === "RX";
 };
 
 export function Products() {
+  // Only staff who see money or manage products see prices (manual section 4).
+  const seesPrices = hasPermission(["VIEW_PRICES", "MANAGE_PRODUCTS"]);
   const routeSearch = useSearch({ strict: false });
   const navigate = useNavigate();
 
@@ -51,6 +82,8 @@ export function Products() {
   const [showMatrixModal, setShowMatrixModal] = useState(false);
   const [editingBrand, setEditingBrand] = useState(null);
   const { confirm, confirmDialog } = useConfirm();
+  // Long list: 50 rows at a time (manual 5.3); back to 50 when the brand, type or search changes.
+  const pager = useShowMore([selectedBrand, isAllView, lensCategory, debouncedSearch]);
 
   // Debounce search input so we dont query on every keystroke
   useEffect(() => {
@@ -84,7 +117,7 @@ export function Products() {
     if (selectedBrand || isAllView) {
       fetchProducts();
     }
-  }, [selectedBrand, isAllView, pageNo, pageSize, lensCategory, debouncedSearch]);
+  }, [selectedBrand, isAllView, pager.limit, lensCategory, debouncedSearch]);
 
   // Reset pagination when switching brand
   useEffect(() => {
@@ -95,11 +128,11 @@ export function Products() {
   }, [selectedBrand, isAllView]);
 
   const fetchProducts = async () => {
-    setLoadingProducts(true);
+    if (!pager.growing) setLoadingProducts(true);
     try {
       const payload = {
-        pageNo,
-        limit: pageSize,
+        pageNo: 1,
+        limit: pager.limit,
         brand: selectedBrand || undefined,
         lens_type: lensCategory === "ALL" ? undefined : lensCategory,
         search: debouncedSearch ? debouncedSearch.trim() : undefined,
@@ -117,6 +150,7 @@ export function Products() {
       console.error("Error loading products:", e);
     }
     setLoadingProducts(false);
+    pager.done();
   };
 
   const handleRefreshAll = () => {
@@ -570,6 +604,7 @@ export function Products() {
                   <tr className="text-[9px] sm:text-[10px] md:text-[11px] font-bold text-slate-600 tracking-wider uppercase border-b border-slate-200">
                     <th className="py-2.5 sm:py-3 px-3 sm:px-4 bg-slate-50">Product Name / Code</th>
                     <th className="py-2.5 sm:py-3 px-2 sm:px-3 bg-slate-50">Details</th>
+                    <th className="py-2.5 sm:py-3 px-2.5 sm:px-3 bg-slate-50 text-slate-700 font-mono tracking-tight font-bold">Range</th>
 
                     {/* Standardized Power Range Columns (matching Excel screenshot) */}
                     <th className="py-2.5 sm:py-3 px-2 sm:px-3 text-center bg-amber-100/80 text-amber-950 border-x border-amber-200 font-mono tracking-tight font-extrabold">
@@ -597,7 +632,7 @@ export function Products() {
                       </>
                     )}
 
-                    <th className="py-2.5 sm:py-3 px-3 text-center bg-slate-50">Base Price</th>
+                    {seesPrices && <th className="py-2.5 sm:py-3 px-3 text-center bg-slate-50">Base Price</th>}
                     <th className="py-2.5 sm:py-3 px-3 bg-slate-50">Status</th>
                     <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-right bg-slate-50">Actions</th>
                   </tr>
@@ -605,14 +640,14 @@ export function Products() {
                 <tbody>
                   {loadingProducts ? (
                     <tr>
-                      <td colSpan="11" className="text-center py-10 sm:py-14 text-slate-400 font-medium text-[11px] sm:text-xs md:text-sm">
+                      <td colSpan="12" className="text-center py-10 sm:py-14 text-slate-400 font-medium text-[11px] sm:text-xs md:text-sm">
                         <Loader2 size={20} className="mx-auto mb-2 animate-spin text-slate-400" />
                         Loading products...
                       </td>
                     </tr>
                   ) : products.length === 0 ? (
                     <tr>
-                      <td colSpan="11" className="py-12 sm:py-16 text-center text-slate-500">
+                      <td colSpan="12" className="py-12 sm:py-16 text-center text-slate-500">
                         <Package size={34} className="mx-auto text-slate-300 mb-2 sm:w-9 sm:h-9" />
                         <p className="font-semibold text-xs sm:text-sm text-slate-700">No products found.</p>
                         <p className="text-[10px] sm:text-xs text-slate-400 mt-1">
@@ -673,14 +708,31 @@ export function Products() {
                                   ? "bg-purple-50 text-purple-700 border-purple-200"
                                   : "bg-blue-50 text-blue-700 border-blue-200"
                               }`}>
-                                {prod.lens_type}
+                                {lensTypeLabel(prod.lens_type)}
                               </span>
                               <div className="flex items-center gap-1 text-[9px] sm:text-[10px] text-slate-500 font-mono">
                                 <span>{prod.index}</span>
                                 <span>•</span>
                                 <span className="truncate max-w-[80px]">{prod.coating}</span>
+                                {prod.stock_grade && (
+                                  <>
+                                    <span>•</span>
+                                    <span title="Stock grade">Grade {prod.stock_grade}</span>
+                                  </>
+                                )}
                               </div>
                             </div>
+                          </td>
+
+                          {/* Range Column */}
+                          <td className="py-2.5 sm:py-3 px-2.5 sm:px-3">
+                            {formatProductRange(prod) ? (
+                              <span className="font-mono font-semibold text-slate-800 text-[11px] sm:text-xs bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-md whitespace-nowrap inline-block">
+                                {formatProductRange(prod)}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300 font-mono">—</span>
+                            )}
                           </td>
 
                           {/* SPH Range */}
@@ -742,11 +794,13 @@ export function Products() {
                           )}
 
                           {/* Base Price */}
+                          {seesPrices && (
                           <td className="py-2.5 sm:py-3 px-3 text-center">
                             <div className="inline-flex items-center gap-1 font-bold font-mono text-[11px] sm:text-xs md:text-sm text-emerald-700">
                               ₹{Number(prod.min_selling_price || 0).toLocaleString('en-IN')}
                             </div>
                           </td>
+                          )}
 
                           {/* Status */}
                           <td className="py-2.5 sm:py-3 px-3">
@@ -813,77 +867,8 @@ export function Products() {
               </table>
             </div>
 
-            {/* Smart Server-Side Pagination Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-              <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500">
-                <span>
-                  Showing <strong className="font-semibold text-slate-700">{totalProducts === 0 ? 0 : (pageNo - 1) * pageSize + 1}</strong> to <strong className="font-semibold text-slate-700">{Math.min(pageNo * pageSize, totalProducts)}</strong> of <strong className="font-semibold text-slate-700">{totalProducts.toLocaleString('en-IN')}</strong> series
-                </span>
-                <span className="hidden sm:inline text-slate-300">•</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="hidden sm:inline text-slate-500">Per page:</span>
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setPageNo(1);
-                    }}
-                    className="h-7 px-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value={25}>25</option>
-                    <option value={50}>50</option>
-                    <option value={100}>100</option>
-                  </select>
-                </div>
-              </div>
-
-              {totalPages > 1 && (
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <button
-                    onClick={() => setPageNo((p) => Math.max(1, p - 1))}
-                    disabled={pageNo === 1}
-                    className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                    title="Previous Page"
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => {
-                    if (pageNum === 1 || pageNum === totalPages || Math.abs(pageNum - pageNo) <= 1) {
-                      return (
-                        <button
-                          key={pageNum}
-                          onClick={() => setPageNo(pageNum)}
-                          className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                            pageNo === pageNum
-                              ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                              : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      );
-                    }
-                    if (pageNum === 2 && pageNo > 3) {
-                      return <span key="ellipsis-start" className="px-1 text-slate-400 text-xs">...</span>;
-                    }
-                    if (pageNum === totalPages - 1 && pageNo < totalPages - 2) {
-                      return <span key="ellipsis-end" className="px-1 text-slate-400 text-xs">...</span>;
-                    }
-                    return null;
-                  })}
-
-                  <button
-                    onClick={() => setPageNo((p) => Math.min(totalPages, p + 1))}
-                    disabled={pageNo === totalPages}
-                    className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                    title="Next Page"
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+            <ShowMore shown={products.length} total={totalProducts} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(totalProducts)} noun="series" />
           </div>
         </div>
       )}

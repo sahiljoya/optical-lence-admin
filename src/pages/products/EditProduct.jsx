@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { brandApi, productApi, warehouseApi } from "../../services/productApi";
 import { notify } from "@/lib/notify";
+import { hasPermission } from "@/lib/permissions";
 import {
   MatrixGridView,
   defaultRangeConfigFromProduct,
@@ -33,8 +34,13 @@ import { DeptBadge } from "@/components/common/DeptBadge";
 import { AddBrandModal } from "@/components/products/AddBrandModal";
 import { ImageUploadInput } from "@/components/common/ImageUploadInput";
 import "@/styles/veriwide.css";
+import { LENS_TYPES, lensTypeLabel } from "@/lib/terms";
+import { useStockGrades, gradeLabel } from "@/hooks/useStockGrades";
 
 export function EditProduct() {
+  // Purchase marks powers kept / not kept; only stock staff change quantities (manual section 4).
+  const canEditStock = hasPermission("MANAGE_INVENTORY");
+  const { grades: stockGrades } = useStockGrades();
   const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const routeSearch = useSearch({ strict: false });
@@ -66,7 +72,7 @@ export function EditProduct() {
     sale_unit: "piece",
     part_number: "",
     product_image: "",
-    low_stock_threshold: 15,
+    stock_grade: "",
   });
 
   const [rangeConfig, setRangeConfig] = useState(defaultRangeConfigFromProduct(null));
@@ -193,7 +199,7 @@ export function EditProduct() {
           sale_unit: product.sale_unit || "piece",
           part_number: product.part_number || "",
           product_image: product.product_image || "",
-          low_stock_threshold: product.low_stock_threshold ?? 15,
+          stock_grade: product.stock_grade || "",
         });
 
         const cfg = defaultRangeConfigFromProduct(product);
@@ -213,7 +219,8 @@ export function EditProduct() {
 
         runningCells.forEach((c) => {
           const k = cellKey(c);
-          if (c.status === "out_of_stock" || c.status === "na") {
+          // N/A (not kept) is its own status; out_of_stock means kept but none left (sold out).
+          if (c.status === "not_kept") {
             initialNa[k] = true;
           }
           const totalQ = c.total_quantity !== undefined ? c.total_quantity : (c.quantity || 0);
@@ -650,7 +657,7 @@ export function EditProduct() {
             locations: !isNA && qty > 0 && isValidLocId ? [{ warehouse_location_id: locId, quantity: qty }] : [],
             quantity: qty,
             total_quantity: qty,
-            status: isNA ? "out_of_stock" : c.status || "available",
+            status: isNA ? "not_kept" : c.status && c.status !== "not_kept" ? c.status : "available",
           };
         })
       );
@@ -697,7 +704,7 @@ export function EditProduct() {
             locations: !isNA && rQty > 0 && isValidTarget ? [{ warehouse_location_id: targetLocId, quantity: rQty }] : [],
             quantity: rQty,
             total_quantity: rQty,
-            status: isNA ? "out_of_stock" : "available",
+            status: isNA ? "not_kept" : "available",
           };
         })
       );
@@ -867,11 +874,7 @@ export function EditProduct() {
                     onChange={(e) => setProductData({ ...productData, lens_type: e.target.value })}
                     className="w-full h-9 sm:h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs transition-all"
                   >
-                    <option value="Single Vision">Single Vision</option>
-                    <option value="Bifocal">Bifocal</option>
-                    <option value="Progressive">Progressive</option>
-                    <option value="KT">KT (Kryptok Bifocal)</option>
-                    <option value="RX">RX</option>
+                    {LENS_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </select>
                 </div>
 
@@ -961,19 +964,18 @@ export function EditProduct() {
                 </div>
               </div>
 
-              {/* Low Stock Threshold */}
+              {/* Stock grade (Settings › Stock grades). The refill alert level is one setting for all products. */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1">
-                  Low Stock Threshold (Pairs)
-                </label>
-                <p className="text-[10px] text-slate-500 mb-1.5">Cells at or below this show "Low Stock" badge to customers.</p>
-                <input
-                  type="number"
-                  min="1"
-                  value={productData.low_stock_threshold}
-                  onChange={(e) => setProductData({ ...productData, low_stock_threshold: Math.max(1, parseInt(e.target.value) || 15) })}
-                  className="w-full sm:w-1/2 h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-blue-500"
-                />
+                <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1">Stock grade</label>
+                <p className="text-[10px] text-slate-500 mb-1.5">Shops order only the stock grades allowed on their account. No grade = every shop.</p>
+                <select
+                  value={productData.stock_grade || ""}
+                  onChange={(e) => setProductData({ ...productData, stock_grade: e.target.value })}
+                  className="w-full sm:w-1/2 h-9 px-3 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">No grade (every shop)</option>
+                  {stockGrades.map((g) => <option key={g.code} value={g.code}>{gradeLabel(g)}</option>)}
+                </select>
               </div>
 
               {/* Product Envelope Photo */}
@@ -1050,7 +1052,6 @@ export function EditProduct() {
                     className="w-full h-9 sm:h-10 px-2.5 sm:px-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 shadow-xs"
                   >
                     <option value="commodity">Commodity</option>
-                    <option value="premium">Premium</option>
                     <option value="high_value">High Value</option>
                   </select>
                 </div>
@@ -1081,7 +1082,7 @@ export function EditProduct() {
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Courier Price</label>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Retailer price</label>
                     <input
                       type="number"
                       min="0"
@@ -1096,7 +1097,7 @@ export function EditProduct() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Stock A Price</label>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Small wholesaler price</label>
                     <input
                       type="number"
                       min="0"
@@ -1111,7 +1112,7 @@ export function EditProduct() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Stock A+ Price</label>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Medium wholesaler price</label>
                     <input
                       type="number"
                       min="0"
@@ -1126,7 +1127,7 @@ export function EditProduct() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Stock Platinum Price</label>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-1">Big wholesaler price</label>
                     <input
                       type="number"
                       min="0"
@@ -1401,7 +1402,7 @@ export function EditProduct() {
                 </span>
                 <span className="text-slate-500">•</span>
                 <span className="bg-slate-700/80 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold text-blue-200">
-                  {productData.lens_type}
+                  {lensTypeLabel(productData.lens_type)}
                 </span>
                 <span className="text-slate-500">•</span>
                 <span className="bg-slate-700/80 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-mono text-emerald-200">
@@ -1529,7 +1530,13 @@ export function EditProduct() {
               </span>
             </div>
 
+            {!canEditStock && (
+              <p className="mb-2 text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                You can mark powers N/A (not kept) or kept again. Stock quantities and racks are changed by the warehouse.
+              </p>
+            )}
             <MatrixGridView
+              naOnly={!canEditStock}
               cells={generatedCells}
               qtyMap={qtyMap}
               naMap={naMap}

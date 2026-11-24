@@ -31,6 +31,7 @@ import { courierService } from "@/services/courierService";
 import { AddCourierModal } from "@/components/settings/AddCourierModal";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
 const MONTHS = [
   { value: 1, label: "January" },
@@ -83,10 +84,11 @@ export function CourierReconciliation() {
 
   // Pagination States for Tab 1 (Breakdown) and Tab 2 (Shipments)
   const [breakdownPage, setBreakdownPage] = useState(1);
-  const [breakdownPageSize, setBreakdownPageSize] = useState(25);
+  // Long lists: 50 rows at a time (manual 5.3). The search still looks through every row.
+  const [breakdownPageSize, setBreakdownPageSize] = useState(PAGE_STEP);
 
   const [shipmentsPage, setShipmentsPage] = useState(1);
-  const [shipmentsPageSize, setShipmentsPageSize] = useState(25);
+  const [shipmentsPageSize, setShipmentsPageSize] = useState(PAGE_STEP);
 
   // History State
   const [historyList, setHistoryList] = useState([]);
@@ -96,6 +98,8 @@ export function CourierReconciliation() {
   useEffect(() => {
     setBreakdownPage(1);
     setShipmentsPage(1);
+    setBreakdownPageSize(PAGE_STEP);
+    setShipmentsPageSize(PAGE_STEP);
   }, [selectedCourier, selectedMonth, selectedYear, searchQuery]);
 
   // Fetch Courier List on Mount
@@ -391,11 +395,7 @@ export function CourierReconciliation() {
     return list.filter((c) => c.company_name.toLowerCase().includes(q) || c.city.toLowerCase().includes(q));
   }, [summaryData, searchQuery]);
 
-  const totalBreakdownPages = Math.ceil(filteredCustomers.length / breakdownPageSize) || 1;
-  const paginatedCustomers = useMemo(() => {
-    const start = (breakdownPage - 1) * breakdownPageSize;
-    return filteredCustomers.slice(start, start + breakdownPageSize);
-  }, [filteredCustomers, breakdownPage, breakdownPageSize]);
+  const paginatedCustomers = useMemo(() => filteredCustomers.slice(0, breakdownPageSize), [filteredCustomers, breakdownPageSize]);
 
   const filteredShipments = useMemo(() => {
     const list = summaryData?.shipments || [];
@@ -410,11 +410,7 @@ export function CourierReconciliation() {
     );
   }, [summaryData, searchQuery]);
 
-  const totalShipmentsPages = Math.ceil(filteredShipments.length / shipmentsPageSize) || 1;
-  const paginatedShipments = useMemo(() => {
-    const start = (shipmentsPage - 1) * shipmentsPageSize;
-    return filteredShipments.slice(start, start + shipmentsPageSize);
-  }, [filteredShipments, shipmentsPage, shipmentsPageSize]);
+  const paginatedShipments = useMemo(() => filteredShipments.slice(0, shipmentsPageSize), [filteredShipments, shipmentsPageSize]);
 
   return (
     <>
@@ -903,82 +899,8 @@ export function CourierReconciliation() {
                   </table>
                 </div>
 
-                {/* Tab 1 Pagination Bar */}
-                <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-                  <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500 text-center sm:text-left">
-                    <span>
-                      Showing <strong className="font-semibold text-slate-700">{filteredCustomers.length === 0 ? 0 : (breakdownPage - 1) * breakdownPageSize + 1}</strong> to <strong className="font-semibold text-slate-700">{Math.min(breakdownPage * breakdownPageSize, filteredCustomers.length)}</strong> of <strong className="font-semibold text-slate-700">{filteredCustomers.length.toLocaleString("en-IN")}</strong> customers
-                    </span>
-                    <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-                      <span className="text-slate-400">Rows:</span>
-                      <select
-                        value={breakdownPageSize}
-                        onChange={(e) => {
-                          setBreakdownPageSize(Number(e.target.value));
-                          setBreakdownPage(1);
-                        }}
-                        className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-                      >
-                        <option value={10}>10</option>
-                        <option value={25}>25</option>
-                        <option value={50}>50</option>
-                        <option value={100}>100</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {totalBreakdownPages > 1 && (
-                    <div className="flex items-center gap-1 sm:gap-1.5">
-                      <button
-                        onClick={() => setBreakdownPage((p) => Math.max(1, p - 1))}
-                        disabled={breakdownPage === 1}
-                        className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                        title="Previous Page"
-                      >
-                        <ChevronLeft size={15} />
-                      </button>
-
-                      {Array.from({ length: totalBreakdownPages }, (_, i) => i + 1).map((pageNum) => {
-                        if (
-                          pageNum === 1 ||
-                          pageNum === totalBreakdownPages ||
-                          Math.abs(pageNum - breakdownPage) <= 1
-                        ) {
-                          return (
-                            <button
-                              key={pageNum}
-                              onClick={() => setBreakdownPage(pageNum)}
-                              className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                                breakdownPage === pageNum
-                                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {pageNum}
-                            </button>
-                          );
-                        }
-
-                        if (pageNum === 2 && breakdownPage > 3) {
-                          return <span key="ellipsis-start" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                        }
-                        if (pageNum === totalBreakdownPages - 1 && breakdownPage < totalBreakdownPages - 2) {
-                          return <span key="ellipsis-end" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                        }
-                        return null;
-                      })}
-
-                      <button
-                        onClick={() => setBreakdownPage((p) => Math.min(totalBreakdownPages, p + 1))}
-                        disabled={breakdownPage === totalBreakdownPages}
-                        className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                        title="Next Page"
-                      >
-                        <ChevronRight size={15} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+                <ShowMore shown={paginatedCustomers.length} total={filteredCustomers.length} onMore={() => setBreakdownPageSize((s) => s + PAGE_STEP)} onAll={() => setBreakdownPageSize(Math.max(filteredCustomers.length, PAGE_STEP))} noun="customers" />
               </>
               )}
             </div>
@@ -1066,82 +988,8 @@ export function CourierReconciliation() {
                   </table>
                 </div>
 
-                {/* Tab 2 Pagination Bar */}
-                <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-                  <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500 text-center sm:text-left">
-                    <span>
-                      Showing <strong className="font-semibold text-slate-700">{filteredShipments.length === 0 ? 0 : (shipmentsPage - 1) * shipmentsPageSize + 1}</strong> to <strong className="font-semibold text-slate-700">{Math.min(shipmentsPage * shipmentsPageSize, filteredShipments.length)}</strong> of <strong className="font-semibold text-slate-700">{filteredShipments.length.toLocaleString("en-IN")}</strong> shipments
-                    </span>
-                    <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-                      <span className="text-slate-400">Rows:</span>
-                      <select
-                        value={shipmentsPageSize}
-                        onChange={(e) => {
-                          setShipmentsPageSize(Number(e.target.value));
-                          setShipmentsPage(1);
-                        }}
-                        className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-                      >
-                        <option value={10}>10</option>
-                        <option value={25}>25</option>
-                        <option value={50}>50</option>
-                        <option value={100}>100</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {totalShipmentsPages > 1 && (
-                    <div className="flex items-center gap-1 sm:gap-1.5">
-                      <button
-                        onClick={() => setShipmentsPage((p) => Math.max(1, p - 1))}
-                        disabled={shipmentsPage === 1}
-                        className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                        title="Previous Page"
-                      >
-                        <ChevronLeft size={15} />
-                      </button>
-
-                      {Array.from({ length: totalShipmentsPages }, (_, i) => i + 1).map((pageNum) => {
-                        if (
-                          pageNum === 1 ||
-                          pageNum === totalShipmentsPages ||
-                          Math.abs(pageNum - shipmentsPage) <= 1
-                        ) {
-                          return (
-                            <button
-                              key={pageNum}
-                              onClick={() => setShipmentsPage(pageNum)}
-                              className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                                shipmentsPage === pageNum
-                                  ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                                  : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                              }`}
-                            >
-                              {pageNum}
-                            </button>
-                          );
-                        }
-
-                        if (pageNum === 2 && shipmentsPage > 3) {
-                          return <span key="ellipsis-start" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                        }
-                        if (pageNum === totalShipmentsPages - 1 && shipmentsPage < totalShipmentsPages - 2) {
-                          return <span key="ellipsis-end" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                        }
-                        return null;
-                      })}
-
-                      <button
-                        onClick={() => setShipmentsPage((p) => Math.min(totalShipmentsPages, p + 1))}
-                        disabled={shipmentsPage === totalShipmentsPages}
-                        className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                        title="Next Page"
-                      >
-                        <ChevronRight size={15} />
-                      </button>
-                    </div>
-                  )}
-                </div>
+                {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+                <ShowMore shown={paginatedShipments.length} total={filteredShipments.length} onMore={() => setShipmentsPageSize((s) => s + PAGE_STEP)} onAll={() => setShipmentsPageSize(Math.max(filteredShipments.length, PAGE_STEP))} noun="shipments" />
               </>
               )}
             </div>

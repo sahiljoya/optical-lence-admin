@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Logs } from "@/pages/logs/Logs";
-import { requireOwnerAdmin } from "@/lib/permissions";
+import { requirePermission } from "@/lib/permissions";
 
 export const Route = createFileRoute("/_admin/logs")({
-  beforeLoad: requireOwnerAdmin(),
+  beforeLoad: requirePermission('VIEW_AUDIT_LOG'),
   head: () => ({
     meta: [
       { title: "Activity Logs — VOC ERP" },

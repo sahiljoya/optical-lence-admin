@@ -9,6 +9,8 @@ import { settingsService } from "@/services/settingsService";
 import { orderApi } from "@/services/orderApi";
 import { notify } from "@/lib/notify";
 import "@/styles/veriwide.css";
+import { lensTypeLabel } from "@/lib/terms";
+import { formatPower as formatPowerText } from "@/lib/power";
 
 export function CreateOrder() {
   const navigate = useNavigate();
@@ -232,7 +234,7 @@ export function CreateOrder() {
                   <div key={lens.product_id} className="flex items-center justify-between gap-2 p-2.5 border border-slate-200 rounded-lg bg-slate-50/50">
                     <div className="min-w-0">
                       <div className="font-bold text-[13px] text-slate-800 truncate">{lens.brand} — {lens.product_code}</div>
-                      <div className="text-[11px] text-slate-500">{lens.lens_type} • {lens.coating} • Index {lens.index}</div>
+                      <div className="text-[11px] text-slate-500">{lensTypeLabel(lens.lens_type)} • {lens.coating} • Index {lens.index}</div>
                       <div className="text-[11px] font-mono text-slate-400">₹{lens.min_selling_price}/pc • Stock: {lens.matched_power?.total_quantity ?? 0} pcs • Default: {lens.sale_unit === "pair" ? "pair" : "piece"}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -269,9 +271,9 @@ export function CreateOrder() {
                 <div key={item.key} className="bg-white border border-slate-200 rounded-lg p-3 shadow-sm">
                   <div className="flex justify-between items-start">
                     <div>
-                      <div className="font-bold text-slate-800 text-[13px]">{item.brand} ({item.lens_type})</div>
+                      <div className="font-bold text-slate-800 text-[13px]">{item.brand} ({lensTypeLabel(item.lens_type)})</div>
                       <div className="text-[11px] font-mono text-slate-500 mt-1 bg-slate-100 inline-block px-1.5 py-0.5 rounded">
-                        SPH {item.sph}{item.cyl ? ` CYL ${item.cyl}` : ""}{item.axis ? ` AXIS ${item.axis}` : ""}{item.add ? ` ADD ${item.add}` : ""}
+                        {formatPowerText(item)}
                       </div>
                     </div>
                     <button onClick={() => removeFromCart(item.key)} className="text-slate-400 hover:text-rose-600"><Trash2 size={14} /></button>
@@ -303,9 +305,7 @@ export function CreateOrder() {
                 <SelectTrigger className="h-9 text-[12px]"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="parcel">Parcel</SelectItem>
-                  <SelectItem value="stock">Stock (Bulk)</SelectItem>
-                  <SelectItem value="priority">Priority</SelectItem>
-                  <SelectItem value="rx">RX</SelectItem>
+                  <SelectItem value="bulk">Stock (bulk)</SelectItem>
                 </SelectContent>
               </Select>
               <Select value={deliveryPartner} onValueChange={setDeliveryPartner}>

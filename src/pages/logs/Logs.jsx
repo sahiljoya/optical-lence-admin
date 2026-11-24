@@ -12,8 +12,9 @@ import {
   Sparkles
 } from "lucide-react";
 import { auditLogService } from "@/services/auditLogService";
-import { getItem } from "@/services/storage";
+import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 const CATEGORIES = [
   { id: "ALL", label: "All Activities" },
@@ -22,7 +23,8 @@ const CATEGORIES = [
   { id: "RETURNS", label: "Returns & Claims" },
   { id: "STAFF", label: "Team & Roles" },
   { id: "INVENTORY", label: "Products & Stock" },
-  { id: "SYSTEM", label: "System & Courier" }
+  { id: "SYSTEM", label: "System & Courier" },
+  { id: "TASKS", label: "Tasks" }
 ];
 
 const formatActionLabel = (action = "") =>
@@ -112,8 +114,8 @@ function renderDescription(desc = "") {
 }
 
 export function Logs() {
-  const storedUser = getItem("admin_user");
-  const isAdmin = storedUser?.role?.name === "admin";
+  // Activity Logs: the Owner and Accounts (manual section 4).
+  const isAdmin = hasPermission("VIEW_AUDIT_LOG");
 
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -122,7 +124,8 @@ export function Logs() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [category, setCategory] = useState("ALL");
-  const itemsPerPage = 25;
+  // Long list: 50 rows at a time (manual 5.3); back to 50 when the search or category changes.
+  const pager = useShowMore([debouncedSearch, category]);
 
   // Debounce search input
   useEffect(() => {
@@ -134,11 +137,11 @@ export function Logs() {
   }, [search]);
 
   const fetchLogs = async () => {
-    setLoading(true);
+    if (!pager.growing) setLoading(true);
     try {
       const params = {
-        pageNo: page,
-        size: itemsPerPage
+        pageNo: 1,
+        size: pager.limit
       };
       if (debouncedSearch) {
         params.search = debouncedSearch;
@@ -156,12 +159,13 @@ export function Logs() {
       setTotal(0);
     } finally {
       setLoading(false);
+      pager.done();
     }
   };
 
   useEffect(() => {
     if (isAdmin) fetchLogs();
-  }, [page, debouncedSearch, category]);
+  }, [pager.limit, debouncedSearch, category]);
 
   if (!isAdmin) {
     return (
@@ -169,13 +173,12 @@ export function Logs() {
         <ShieldAlert size={40} className="text-rose-400 mb-3" />
         <h2 className="text-lg font-bold text-slate-800">Access Restricted</h2>
         <p className="text-[13px] text-slate-500 mt-1 max-w-sm">
-          Activity Logs are visible to Owner / Admin accounts only. This cannot be granted through Roles & Access.
+          Activity Logs are visible to the Owner and Accounts only.
         </p>
       </div>
     );
   }
 
-  const totalPages = Math.ceil(total / itemsPerPage);
 
   return (
     <div className="w-full pb-10">
@@ -357,35 +360,8 @@ export function Logs() {
           </table>
         </div>
 
-        {/* Pagination Footer */}
-        <div
-          className="flex flex-col sm:flex-row items-center justify-between p-3.5 sm:p-4 gap-3"
-          style={{ borderTop: "1px solid var(--divider)", background: "var(--soft-bg)" }}
-        >
-          <div style={{ fontSize: 13, color: "var(--muted)" }}>
-            Showing {total === 0 ? 0 : (page - 1) * itemsPerPage + 1} to{" "}
-            {Math.min(page * itemsPerPage, total)} of {total} activities
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page === 1 || loading}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold disabled:opacity-40 hover:bg-slate-50 shadow-xs transition-colors cursor-pointer"
-            >
-              Previous
-            </button>
-            <span className="text-xs font-semibold px-2 text-slate-600">
-              Page {page} of {totalPages || 1}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages || totalPages === 0 || loading}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold disabled:opacity-40 hover:bg-slate-50 shadow-xs transition-colors cursor-pointer"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+        <ShowMore shown={logs.length} total={total} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(total)} noun="activities" />
       </div>
     </div>
   );

@@ -244,7 +244,6 @@ export function generateProductCode({
   if (lens_type === "Progressive") typeCode = "PG";
   else if (lens_type === "KT") typeCode = "KT";
   else if (lens_type === "RX") typeCode = "RX";
-  else if (lens_type === "Cross") typeCode = "CROSS";
 
   // Power range code
   let rangeCode = "";

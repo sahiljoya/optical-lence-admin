@@ -332,6 +332,7 @@ export const MatrixCell = memo(function MatrixCell({
   onReserveLocChange,
   showReserve = true,
   readOnly = false,
+  naOnly = false, // purchase: may mark a power N/A or kept, never change its stock
 }) {
   const [showRunModal, setShowRunModal] = useState(false);
   const [showResModal, setShowResModal] = useState(false);
@@ -374,7 +375,7 @@ export const MatrixCell = memo(function MatrixCell({
           ? "FL4 (Reserve)"
           : "+ res shelf");
 
-  if (readOnly) {
+  if (readOnly || naOnly) {
     return (
       <td
         className={`p-1.5 border-b border-r border-slate-100 text-center align-top transition-colors min-w-[110px] w-[110px] sm:min-w-[125px] sm:w-[125px] ${
@@ -382,6 +383,16 @@ export const MatrixCell = memo(function MatrixCell({
         }`}
       >
         <div className="flex flex-col items-center justify-center py-1 gap-1">
+          {naOnly && !readOnly && (
+            <button
+              type="button"
+              onClick={() => onToggleNA(key)}
+              className="self-end text-[9px] font-bold px-1.5 py-0.2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+              title="Mark this power as N/A (Vishal does not keep it)"
+            >
+              N/A
+            </button>
+          )}
           {/* Running Qty & Loc */}
           <div className="bg-slate-50 border border-slate-200 rounded p-1 w-full flex flex-col items-center">
             <div className="flex items-center justify-between w-full font-mono text-[9px] text-slate-500 mb-0.5">
@@ -448,7 +459,7 @@ export const MatrixCell = memo(function MatrixCell({
             type="button"
             onClick={() => onToggleNA(key)}
             className="text-[9px] font-bold px-1.5 py-0.2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
-            title="Mark cell as N/A (Not Available)"
+            title="Mark this power as N/A (Vishal does not keep it)"
           >
             N/A
           </button>
@@ -627,7 +638,8 @@ export function MatrixEditor({
       nam = {};
     cells.forEach((c) => {
       const key = cellKey(c);
-      if (c.status === "out_of_stock" && (!c.total_quantity || c.total_quantity === 0)) {
+      // N/A (not kept) is its own status; out_of_stock means kept but none left (sold out).
+      if (c.status === "not_kept") {
         nam[key] = true;
       }
       if (c.total_quantity) qm[key] = c.total_quantity;
@@ -752,7 +764,7 @@ export function MatrixEditor({
           locations: !isNA && qty > 0 && isValidLocId ? [{ warehouse_location_id: locId, quantity: qty }] : [],
           quantity: qty,
           total_quantity: qty,
-          status: isNA ? "out_of_stock" : c.status,
+          status: isNA ? "not_kept" : c.status === "not_kept" ? "available" : c.status,
         };
       });
       const res = await productApi.updateMatrix({ productId, godownId, powerCells });
@@ -1079,6 +1091,7 @@ export function MatrixGridView({
   matrixTypeInfo,
   maxHeight = "max-h-[560px]",
   readOnly = false,
+  naOnly = false,
 }) {
   const grid = useMemo(() => buildGridFromCells(cells), [cells]);
 
@@ -1179,6 +1192,7 @@ export function MatrixGridView({
                       onReserveLocChange={onReserveLocChange}
                       showReserve={showReserve}
                       readOnly={readOnly}
+                      naOnly={naOnly}
                     />
                   );
                 })}
@@ -1220,7 +1234,7 @@ export function MatrixGridView({
           <span className="w-4 h-3 sm:h-3.5 bg-slate-100 border border-slate-300 rounded-sm inline-flex items-center justify-center text-[8px] font-bold text-slate-400 font-mono">
             N/A
           </span>
-          Not Available (No Stock / Location)
+          N/A: not kept (different from sold out)
         </span>
         {matrixTypeInfo?.isCross && (
           <span className="flex items-center gap-1.5">

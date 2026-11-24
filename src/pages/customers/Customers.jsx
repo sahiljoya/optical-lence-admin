@@ -6,15 +6,23 @@ import { StatusPill } from "@/components/common/StatusPill";
 import { CustomerActions } from "./components/CustomerActions";
 import { customerService } from "@/services/customerService";
 import { notify } from "@/lib/notify";
+import { PRICE_GRADES, priceGradeLabel } from "@/lib/terms";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
+import { useConfirm } from "@/hooks/useConfirm";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 export function Customers() {
+  const { confirm, confirmDialog } = useConfirm();
+  // Customer care never sees money (manual section 4).
+  const seesMoney = hasPermission("VIEW_PRICES");
   const [activeTab, setActiveTab] = useState("active"); // "active" | "frozen"
   const [search, setSearch] = useState("");
   const [filterTier, setFilterTier] = useState("all");
   const [page, setPage] = useState(1);
-  const itemsPerPage = 10;
+  // Long list: 50 rows at a time (manual 5.3); back to 50 when the tab, search or tier changes.
+  const pager = useShowMore([activeTab, search, filterTier]);
 
   const [customers, setCustomers] = useState([]);
   const [total, setTotal] = useState(0);
@@ -28,14 +36,15 @@ export function Customers() {
   // Server-side search/pagination, scoped to the active tab (Active vs Frozen) —
   // avoids pulling the whole customer list into the browser just to filter it client-side.
   const fetchCustomers = async () => {
-    setLoading(true);
+    if (!pager.growing) setLoading(true);
     try {
       const res = await customerService.getCustomers({
         approval_status: "APPROVED",
         is_active: activeTab === "active",
         search: search || undefined,
-        page,
-        limit: itemsPerPage
+        pricing_tier: filterTier !== "all" ? filterTier : undefined,
+        page: 1,
+        limit: pager.limit
       });
       const list = (res.data?.list || []).map(c => ({ ...c, id: c._id }));
       setCustomers(list);
@@ -46,6 +55,7 @@ export function Customers() {
       setTotal(0);
     } finally {
       setLoading(false);
+      pager.done();
     }
   };
 
@@ -85,7 +95,7 @@ export function Customers() {
     const t = setTimeout(fetchCustomers, search ? 350 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, search, page]);
+  }, [activeTab, search, filterTier, pager.limit]);
 
   useEffect(() => { setPage(1); }, [activeTab, search]);
 
@@ -94,7 +104,7 @@ export function Customers() {
   };
 
   const handleUnfreeze = async (customerId) => {
-    if (!window.confirm("Are you sure you want to unfreeze this account? The customer will regain full login and ordering access.")) return;
+    if (!(await confirm("The customer will get full login and ordering access again.", { title: "Unfreeze this account?", acceptLabel: "Unfreeze" }))) return;
     try {
       const res = await customerService.toggleCustomerStatus(customerId, true);
       if (res.error === false) {
@@ -108,9 +118,8 @@ export function Customers() {
     }
   };
 
-  // Pricing-tier filter has no backend query param, so it applies to the current page only.
-  const filtered = customers.filter(c => filterTier === "all" || c.pricing_tier === filterTier);
-  const totalPages = Math.ceil(total / itemsPerPage);
+  // The pricing-tier filter is sent to the server, so it looks through every shop.
+  const filtered = customers;
 
   const toCsvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
@@ -156,7 +165,7 @@ export function Customers() {
         "Available Balance (INR)",
         "Account Status",
         "Payment Term",
-        "Stock Grade",
+        "Stock grades allowed",
         "Payment Risk Grade",
         "Preferred Courier",
         "Assigned Salesperson",
@@ -186,9 +195,7 @@ export function Customers() {
             }
           }
 
-          const tierFormatted = c.pricing_tier
-            ? String(c.pricing_tier).replace(/_/g, " ").toUpperCase()
-            : "STANDARD";
+          const tierFormatted = priceGradeLabel(c.pricing_tier, "");
 
           return [
             c.company_name || "",
@@ -211,8 +218,8 @@ export function Customers() {
             available,
             c.account_status || "Credit",
             (c.payment_term || "cash").replace(/_/g, " "),
-            c.stock_grade || "—",
-            c.payment_grade || "Normal",
+            (c.allowed_stock_grades || []).join(", ") || "All grades",
+            c.payment_grade || "Good",
             c.preferred_courier || "—",
             c.assigned_salesperson?.name || "Direct / Unassigned",
             c.assigned_salesperson?.phone || "—",
@@ -249,6 +256,7 @@ export function Customers() {
         <div>
           <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">Customers</h1>
           <p className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 sm:mt-1">Manage B2B retailers, pricing tiers, and credit limits.</p>
+          <BusinessScopeNote />
         </div>
         <button
           onClick={handleExportCsv}
@@ -303,14 +311,13 @@ export function Customers() {
               <Filter size={13} className="text-slate-400 hidden sm:block shrink-0 sm:w-4 sm:h-4" />
               <Select value={filterTier} onValueChange={setFilterTier}>
                 <SelectTrigger className="h-8 sm:h-9 md:h-10 w-full sm:w-[150px] rounded-lg text-[11px] sm:text-xs md:text-[13px] border-card-border bg-soft-bg">
-                  <SelectValue placeholder="Pricing Tier" />
+                  <SelectValue placeholder="Price grade" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all" className="text-xs sm:text-[13px]">All Tiers</SelectItem>
-                  <SelectItem value="courier" className="text-xs sm:text-[13px]">Courier</SelectItem>
-                  <SelectItem value="stock_a" className="text-xs sm:text-[13px]">Stock A</SelectItem>
-                  <SelectItem value="stock_a_plus" className="text-xs sm:text-[13px]">Stock A+</SelectItem>
-                  <SelectItem value="stock_platinum" className="text-xs sm:text-[13px]">Platinum</SelectItem>
+                  <SelectItem value="all" className="text-xs sm:text-[13px]">All grades</SelectItem>
+                  {PRICE_GRADES.map((g) => (
+                    <SelectItem key={g.value} value={g.value} className="text-xs sm:text-[13px]">{g.label}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -343,8 +350,8 @@ export function Customers() {
                 <th className="py-2 sm:py-3 px-2 sm:px-4 w-11 sm:w-14 text-center">Photo</th>
                 <th className="py-2 sm:py-3 px-2 sm:px-4">Customer Info</th>
                 <th className="py-2 sm:py-3 px-2 sm:px-4">Location</th>
-                <th className="py-2 sm:py-3 px-2 sm:px-4">Pricing Tier</th>
-                <th className="py-2 sm:py-3 px-2 sm:px-4 text-right">Credit Limit</th>
+                <th className="py-2 sm:py-3 px-2 sm:px-4">Price grade</th>
+                {seesMoney && <th className="py-2 sm:py-3 px-2 sm:px-4 text-right">Credit Limit</th>}
                 <th className="py-2 sm:py-3 px-2 sm:px-4 text-center">Status</th>
                 <th className="py-2 sm:py-3 px-2 sm:px-4 w-14 text-right">Action</th>
               </tr>
@@ -377,11 +384,11 @@ export function Customers() {
                   </td>
                   <td className="py-2 sm:py-3 px-2 sm:px-4 text-slate-600 text-[10px] sm:text-xs md:text-[13px]">{c.city || "-"}</td>
                   <td className="py-2 sm:py-3 px-2 sm:px-4">
-                    <span className="inline-block px-1.5 sm:px-2 py-0.5 rounded text-[8px] sm:text-[9px] md:text-[11px] font-semibold bg-primary-tint text-primary-pressed uppercase tracking-wider">
-                      {(c.pricing_tier || "stock_a").replace(/_/g, " ")}
+                    <span className="inline-block px-1.5 sm:px-2 py-0.5 rounded text-[8px] sm:text-[9px] md:text-[11px] font-semibold bg-primary-tint text-primary-pressed tracking-wide">
+                      {priceGradeLabel(c.pricing_tier || "stock_a")}
                     </span>
                   </td>
-                  <td className="py-2 sm:py-3 px-2 sm:px-4 font-bold text-slate-800 font-mono text-right text-[10px] sm:text-xs md:text-[13px]">₹{(c.credit_limit || 0).toLocaleString("en-IN")}</td>
+                  {seesMoney && <td className="py-2 sm:py-3 px-2 sm:px-4 font-bold text-slate-800 font-mono text-right text-[10px] sm:text-xs md:text-[13px]">₹{(c.credit_limit || 0).toLocaleString("en-IN")}</td>}
                   <td className="py-2 sm:py-3 px-2 sm:px-4 text-center">
                     <StatusPill status={c.is_active === false ? "frozen" : "active"} />
                   </td>
@@ -409,29 +416,10 @@ export function Customers() {
           </table>
         </div>
 
-        {/* Pagination */}
-        <div className="flex flex-col sm:flex-row items-center justify-between p-2.5 sm:p-4 gap-2 sm:gap-3" style={{ borderTop: "1px solid var(--divider)", background: "var(--soft-bg)" }}>
-          <div className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 text-center sm:text-left">
-            Showing {total === 0 ? 0 : (page - 1) * itemsPerPage + 1} to {Math.min(page * itemsPerPage, total)} of {total} entries
-          </div>
-          <div className="flex gap-1.5 sm:gap-2 w-full sm:w-auto justify-center sm:justify-end">
-            <button
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 disabled:opacity-40 hover:bg-slate-50 transition-colors flex-1 sm:flex-none cursor-pointer shadow-xs"
-            >
-              Previous
-            </button>
-            <button
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages || totalPages === 0}
-              className="px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] sm:text-xs md:text-[13px] font-semibold text-slate-700 disabled:opacity-40 hover:bg-slate-50 transition-colors flex-1 sm:flex-none cursor-pointer shadow-xs"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+        <ShowMore shown={customers.length} total={total} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(total)} noun="customers" />
       </div>
+      {confirmDialog}
     </>
   );
 }

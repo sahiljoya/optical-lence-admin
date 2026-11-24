@@ -29,8 +29,11 @@ import { courierService } from "@/services/courierService";
 import { hasPermission } from "@/lib/permissions";
 import { notify } from "@/lib/notify";
 import "@/styles/veriwide.css";
+import { useConfirm } from "@/hooks/useConfirm";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
 export function Dispatch() {
+  const { confirm, confirmDialog } = useConfirm();
   const canManageDispatch = hasPermission("MANAGE_DISPATCH");
 
   // Live Data State
@@ -50,11 +53,13 @@ export function Dispatch() {
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  // Long list: 50 rows at a time (manual 5.3). The search still looks through every order.
+  const [pageSize, setPageSize] = useState(PAGE_STEP);
 
   // Reset pagination when active tab or search query changes
   useEffect(() => {
     setCurrentPage(1);
+    setPageSize(PAGE_STEP);
   }, [activeTab, search]);
 
   // Dispatch Action Modal State
@@ -147,11 +152,7 @@ export function Dispatch() {
     });
   }, [activeOrders, search]);
 
-  const totalDispatchPages = Math.ceil(filteredOrders.length / pageSize) || 1;
-  const paginatedOrders = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredOrders.slice(start, start + pageSize);
-  }, [filteredOrders, currentPage, pageSize]);
+  const paginatedOrders = useMemo(() => filteredOrders.slice(0, pageSize), [filteredOrders, pageSize]);
 
   // Open Dispatch Modal
   const handleDispatchClick = (order) => {
@@ -168,7 +169,7 @@ export function Dispatch() {
     if (!canManageDispatch) return notify.warning("Permission denied");
 
     const orderNum = order.order_number || order._id;
-    if (!window.confirm(`Mark order ${orderNum} as Delivered?`)) return;
+    if (!(await confirm("The shop has received this order.", { title: `Mark order ${orderNum} as Delivered?`, acceptLabel: "Mark delivered" }))) return;
 
     try {
       const res = await orderApi.advanceStatus(order._id, "DELIVERED");
@@ -512,85 +513,8 @@ export function Dispatch() {
             </table>
           </div>
 
-          {/* Dispatch Pagination Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between px-3.5 sm:px-4 py-2.5 sm:py-3 border-t border-slate-200 bg-slate-50/70 gap-2.5 sm:gap-3">
-            <div className="flex items-center gap-3 text-[11px] sm:text-xs text-slate-500 text-center sm:text-left">
-              <span>
-                Showing <strong className="font-semibold text-slate-700">{filteredOrders.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}</strong> to <strong className="font-semibold text-slate-700">{Math.min(currentPage * pageSize, filteredOrders.length)}</strong> of <strong className="font-semibold text-slate-700">{filteredOrders.length.toLocaleString("en-IN")}</strong> orders
-              </span>
-              <div className="hidden sm:flex items-center gap-1.5 pl-3 border-l border-slate-200">
-                <span className="text-slate-400">Rows:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                </select>
-              </div>
-            </div>
-
-            {totalDispatchPages > 1 && (
-              <div className="flex items-center gap-1 sm:gap-1.5">
-                {/* Prev Button */}
-                <button
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  disabled={currentPage === 1}
-                  className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                  title="Previous Page"
-                >
-                  <ChevronLeft size={15} />
-                </button>
-
-                {/* Page Number Buttons */}
-                {Array.from({ length: totalDispatchPages }, (_, i) => i + 1).map((pageNum) => {
-                  if (
-                    pageNum === 1 ||
-                    pageNum === totalDispatchPages ||
-                    Math.abs(pageNum - currentPage) <= 1
-                  ) {
-                    return (
-                      <button
-                        key={pageNum}
-                        onClick={() => setCurrentPage(pageNum)}
-                        className={`min-w-[28px] sm:min-w-[32px] h-7 sm:h-8 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors border cursor-pointer ${
-                          currentPage === pageNum
-                            ? "bg-blue-600 text-white border-blue-600 shadow-xs"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-100"
-                        }`}
-                      >
-                        {pageNum}
-                      </button>
-                    );
-                  }
-
-                  if (pageNum === 2 && currentPage > 3) {
-                    return <span key="ellipsis-start" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                  }
-                  if (pageNum === totalDispatchPages - 1 && currentPage < totalDispatchPages - 2) {
-                    return <span key="ellipsis-end" className="px-1 text-slate-400 text-[11px] sm:text-xs">...</span>;
-                  }
-                  return null;
-                })}
-
-                {/* Next Button */}
-                <button
-                  onClick={() => setCurrentPage((p) => Math.min(totalDispatchPages, p + 1))}
-                  disabled={currentPage === totalDispatchPages}
-                  className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
-                  title="Next Page"
-                >
-                  <ChevronRight size={15} />
-                </button>
-              </div>
-            )}
-          </div>
+          {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
+          <ShowMore shown={paginatedOrders.length} total={filteredOrders.length} onMore={() => setPageSize((s) => s + PAGE_STEP)} onAll={() => setPageSize(Math.max(filteredOrders.length, PAGE_STEP))} noun="orders" />
         </>
         )}
       </div>
@@ -607,6 +531,7 @@ export function Dispatch() {
           fetchDispatchQueue();
         }}
       />
+      {confirmDialog}
     </>
   );
 }

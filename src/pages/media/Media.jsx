@@ -25,6 +25,7 @@ import { notify } from "@/lib/notify";
 import { useConfirm } from "@/hooks/useConfirm";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 export function Media() {
   const [mediaList, setMediaList] = useState([]);
@@ -47,6 +48,8 @@ export function Media() {
 
   const { confirm, confirmDialog } = useConfirm();
   const canManage = hasPermission("MANAGE_PRODUCTS");
+  // Long list: 50 at a time (manual 5.3); back to 50 when a filter or the search changes.
+  const pager = useShowMore([typeFilter, statusFilter, debouncedSearch]);
 
   // Debounce search
   useEffect(() => {
@@ -60,14 +63,14 @@ export function Media() {
   // Fetch media on filter or pagination changes
   useEffect(() => {
     fetchMedia();
-  }, [page, limit, typeFilter, statusFilter, debouncedSearch]);
+  }, [pager.limit, typeFilter, statusFilter, debouncedSearch]);
 
   const fetchMedia = async () => {
-    setLoading(true);
+    if (!pager.growing) setLoading(true);
     try {
       const params = {
-        page,
-        limit,
+        page: 1,
+        limit: pager.limit,
       };
 
       if (typeFilter !== "all") params.type = typeFilter;
@@ -89,6 +92,7 @@ export function Media() {
       notify.error(error.message || "Error fetching marketing media.");
     } finally {
       setLoading(false);
+      pager.done();
     }
   };
 
@@ -449,31 +453,10 @@ export function Media() {
         </div>
       )}
 
-      {/* 4. Pagination */}
-      {!loading && totalPages > 1 && (
-        <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-          <p className="text-xs text-slate-500">
-            Showing Page <span className="font-semibold text-slate-800">{page}</span> of{" "}
-            <span className="font-semibold text-slate-800">{totalPages}</span> ({total} media items)
-          </p>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="px-2.5 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              <ChevronLeft size={13} /> Prev
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="px-2.5 py-1.5 text-xs font-semibold border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent transition-colors flex items-center gap-1 cursor-pointer"
-            >
-              Next <ChevronRight size={13} />
-            </button>
-          </div>
+      {/* 4. 50 at a time: Show 50 more / Show all (manual 5.3) */}
+      {!loading && (
+        <div className="vw-card overflow-hidden">
+          <ShowMore shown={mediaList.length} total={total} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(total)} noun="media items" />
         </div>
       )}
 

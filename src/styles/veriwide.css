@@ -91,7 +91,28 @@
   .vw-rail-collapsed {
     padding: 20px 8px;
   }
+
+  /* Menu hidden: the page uses the full width (manual 5.1). */
+  .veriwide-root.sidebar-hidden {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
+
+/* Text size (AA): the page is zoomed, so the menu keeps the height of the screen. */
+.vw-rail { height: calc(100vh / var(--ui-zoom, 1)) !important; }
+
+/* Sub-items under a menu item, and the item whose sub-item is open. */
+.vw-subnav { height: 36px !important; padding-left: 40px !important; font-size: 13px !important; gap: 10px !important; margin-bottom: 2px !important; }
+.vw-nav.vw-nav-open { color: var(--ink); font-weight: 600; }
+
+/* The right edge of the menu can be dragged to make it wider or narrower. */
+.vw-side-grip { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; z-index: 5; }
+.vw-side-grip:hover { background: var(--primary-tint); }
+body.vw-side-drag, body.vw-side-drag * { cursor: col-resize !important; user-select: none !important; }
+
+/* Top bar: stays in place while scrolling, with a light frosted background (manual 5.2). */
+.vw-topbar { position: sticky; top: 0; z-index: 30; transition: background-color .2s, box-shadow .2s, backdrop-filter .2s; }
+.vw-topbar.is-scrolled { background: rgba(245, 249, 255, 0.72); backdrop-filter: saturate(180%) blur(14px); -webkit-backdrop-filter: saturate(180%) blur(14px); box-shadow: 0 1px 0 var(--card-border); }
 .veriwide-root *:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .vw-search-box:focus-within,
 .vw-search-box:focus-visible,

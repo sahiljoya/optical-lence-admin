@@ -2,6 +2,20 @@ import axios from "axios";
 import { handleResponse } from "./authService";
 import { getItem } from "@/services/storage";
 
+// One error shape for every call. An error from handleResponse (the server answered with
+// error: true) already carries the server's code and data, so it is passed on as it is; before,
+// it was rebuilt as a plain Error and lost them (e.g. data.partial_stock, so the "stock is short"
+// window on Start picking never opened). Network / HTTP errors get the same fields when present.
+const toApiError = (error, fallback) => {
+  if (error && !error.isAxiosError && ("code" in error || "data" in error)) return error;
+  const body = error?.response?.data;
+  const err = new Error(body?.message || body?.error || error?.message || fallback);
+  err.code = body?.code;
+  err.data = body?.data;
+  err.status = error?.response?.status;
+  return err;
+};
+
 const BACKEND_URL = "https://opticale-backend.onrender.com/api/v1";
 // const BACKEND_URL = "http://localhost:8080/api/v1";
 
@@ -48,13 +62,7 @@ export const makeRequest = async (
     const response = await axios(config);
     return handleResponse(response.data);
   } catch (error) {
-    const message =
-      error.response?.data?.message ||
-      error.response?.data?.error ||
-      error.message ||
-      "Request failed";
-
-    throw new Error(message);
+    throw toApiError(error, "Request failed");
   }
 };
 
@@ -97,13 +105,7 @@ export const makeRequestAuth = async (
     const response = await axios(config);
     return handleResponse(response.data);
   } catch (error) {
-    const message =
-      error.response?.data?.message ||
-      error.response?.data?.error ||
-      error.message ||
-      "Request failed";
-
-    throw new Error(message);
+    throw toApiError(error, "Request failed");
   }
 };
 
@@ -142,13 +144,7 @@ export const uploadFiles = async ({
 
     return handleResponse(response.data);
   } catch (error) {
-    const message =
-      error.response?.data?.message ||
-      error.response?.data?.error ||
-      error.message ||
-      "Upload failed";
-
-    throw new Error(message);
+    throw toApiError(error, "Upload failed");
   }
 };
 

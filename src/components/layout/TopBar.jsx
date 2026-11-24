@@ -1,13 +1,19 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, Bell, ChevronDown, User, Lock, LogOut, X, Camera, Menu, CheckCheck, Loader2 } from "lucide-react";
+import { Search, Bell, ChevronDown, User, Lock, LogOut, X, Camera, Menu, CheckCheck, Loader2, ChevronLeft } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
+import { GlobalSearch } from "./GlobalSearch";
 import { useIst } from "@/hooks/useIst";
 import { getItem } from "@/services/storage";
 import { logout } from "@/config/authService";
 import { notify } from "@/lib/notify";
 import { notificationService } from "@/services/notificationService";
+import { roleLabel, businessLabel } from "@/lib/roles";
+import { toast } from "sonner";
 
 const NOTIF_POLL_MS = 45000;
+
+export const TEXT_SIZES = ["Normal", "Large", "Extra large"];
 
 const notifTargetPath = (n) => {
   switch (n.entity_type) {
@@ -19,6 +25,8 @@ const notifTargetPath = (n) => {
       return n.entity_id ? `/orders/${n.entity_id}` : "/orders";
     case "SupportTicket":
       return "/support";
+    case "Task":
+      return "/tasks";
     default:
       return null;
   }
@@ -37,9 +45,39 @@ const formatRelativeTime = (dateStr) => {
   return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 };
 
-export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false, desktopCollapsed = false }) {
+export function TopBar({ onMenu, menuHidden = false, textSize = 0, onTextSize }) {
   const { d, t } = useIst();
   const navigate = useNavigate();
+  const router = useRouter();
+  const searchRef = useRef(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  // Frosted background once the page is scrolled (the bar itself stays in place).
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Ctrl+K (⌘K on a Mac) jumps to the search box from anywhere.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        if (window.innerWidth < 640) setShowMobileSearch(true);
+        else searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Back arrow: the page you were on before (or the dashboard when there is none).
+  const goBack = () => {
+    if (typeof window !== "undefined" && window.history.length > 1) router.history.back();
+    else navigate({ to: "/" });
+  };
   const [showDropdown, setShowDropdown] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
@@ -52,10 +90,38 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
   const [loadingNotifs, setLoadingNotifs] = useState(false);
   const notifDropdownRef = useRef(null);
 
+  // Urgent tasks (manual section 7) pop up on screen once, besides the bell. Shown ids are kept
+  // for this browser session so the same alert does not come back on every check.
+  const lastUnread = useRef(-1);
+  const alertUrgentTasks = async () => {
+    try {
+      const res = await notificationService.getNotifications({ size: 10 });
+      let shown = [];
+      try { shown = JSON.parse(sessionStorage.getItem("voc_task_alerts") || "[]"); } catch { shown = []; }
+      const fresh = (res.data?.list || []).filter((n) => !n.is_read && n.type === "TASK_ASSIGNED" && n.metadata?.urgency === "Urgent" && !shown.includes(n._id));
+      fresh.forEach((n) => {
+        toast.error(n.title, {
+          description: n.message,
+          duration: 15000,
+          action: { label: "Open", onClick: () => navigate({ to: "/tasks" }) },
+        });
+      });
+      if (fresh.length) {
+        try { sessionStorage.setItem("voc_task_alerts", JSON.stringify([...shown, ...fresh.map((n) => n._id)].slice(-100))); } catch { /* storage blocked */ }
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const fetchUnreadCount = async () => {
     try {
       const res = await notificationService.getUnreadCount();
-      setUnreadCount(res.data?.unread_count || 0);
+      const n = res.data?.unread_count || 0;
+      setUnreadCount(n);
+      // Something new arrived (or first check after sign-in): look for urgent tasks.
+      if (n > 0 && n !== lastUnread.current) alertUrgentTasks();
+      lastUnread.current = n;
     } catch (err) {
       console.error(err);
     }
@@ -127,7 +193,8 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
 
   const [user, setUser] = useState({
     name: storedUser?.name || "Admin",
-    role: storedUser?.role?.name || "Staff",
+    role: roleLabel(storedUser?.role?.name),
+    business: businessLabel(storedUser?.entity),
     email: storedUser?.email || "",
     phone: storedUser?.phone || ""
   });
@@ -169,20 +236,30 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
 
   return (
     <>
-      <header className="flex items-center gap-2 sm:gap-4 h-14 sm:h-16 w-full">
-        {/* Sidebar Toggle Button (Desktop, Laptop, Tablet, Mobile) */}
-        <button 
+      <header className={`vw-topbar flex items-center gap-2 sm:gap-3 h-14 sm:h-16 -mx-3.5 px-3.5 sm:-mx-5 sm:px-5 lg:-mx-7 lg:px-7 ${scrolled ? "is-scrolled" : ""}`}>
+        {/* ≡ All modules (phone: opens the menu) */}
+        <button
           type="button"
-          onClick={onToggleSidebar || onOpenMobileMenu}
+          onClick={onMenu}
           className="p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0 border border-slate-200 bg-white shadow-xs flex items-center justify-center cursor-pointer"
-          aria-label="Toggle navigation menu"
-          title={desktopCollapsed ? "Expand sidebar" : "Toggle navigation menu"}
+          aria-label="All modules"
+          title="All modules"
         >
           <Menu size={20} />
         </button>
+        {/* Back arrow: the page you were on before */}
+        <button
+          type="button"
+          onClick={goBack}
+          className="p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0 border border-slate-200 bg-white shadow-xs flex items-center justify-center cursor-pointer"
+          aria-label="Back"
+          title="Back to the page you were on"
+        >
+          <ChevronLeft size={20} />
+        </button>
 
-        {/* Brand logo & title (Visible on mobile/tablet/zoom < 1024px OR when desktop sidebar is collapsed) */}
-        <div className={`items-center gap-2.5 shrink-0 select-none ${desktopCollapsed ? "flex" : "flex lg:hidden"}`}>
+        {/* Logo when the side menu is not shown (phone, tablet, or menu hidden) */}
+        <div className={`items-center gap-2.5 shrink-0 select-none ${menuHidden ? "hidden md:flex" : "hidden md:flex lg:hidden"}`}>
           <svg width="30" height="17" viewBox="0 0 36 20" fill="none" style={{ stroke: "var(--ink)" }} strokeWidth="2.2" className="shrink-0">
             <rect x="1" y="3" width="13" height="13" rx="5" /><rect x="22" y="3" width="13" height="13" rx="5" />
             <path d="M14 8 q4 -3 8 0" />
@@ -193,11 +270,8 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
           </div>
         </div>
 
-        {/* Desktop Search Bar (Hidden on mobile < 640px) */}
-        <label className="hidden sm:flex vw-search-box items-center gap-2 flex-1 max-w-[500px] h-10 sm:h-11 bg-[var(--search-bg)] border border-[var(--card-border)] rounded-full px-3 sm:px-4 min-w-0 shadow-xs focus-within:outline-none focus-within:ring-0 focus-within:border-[var(--card-border)]">
-          <Search size={18} className="shrink-0 text-slate-400" />
-          <input className="vw-search-input flex-1 bg-transparent outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 border-none text-[13px] sm:text-[14px] min-w-0 placeholder:text-slate-400" placeholder="Search customers, orders, products..." />
-        </label>
+        {/* Search: shops, order numbers, products (Ctrl+K) */}
+        <GlobalSearch inputRef={searchRef} />
       
       <div className="ml-auto flex items-center gap-2 sm:gap-3 shrink-0">
         {/* Mobile Search Button (Visible only on mobile < 640px) */}
@@ -209,6 +283,17 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
           title="Search"
         >
           <Search size={17} />
+        </button>
+
+        {/* AA: text size for every page */}
+        <button
+          type="button"
+          onClick={onTextSize}
+          className="hidden sm:grid place-items-center rounded-xl w-10 h-10 bg-white border border-[var(--card-border)] shadow-xs text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
+          aria-label="Text size"
+          title={`Text size: ${TEXT_SIZES[textSize]}. Click to change.`}
+        >
+          <span className="leading-none font-semibold"><span className="text-[11px]">A</span><span className="text-[16px]">A</span></span>
         </button>
 
         {/* Date and Time (Time with seconds on top, Date below) */}
@@ -295,8 +380,12 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
           <span className="grid place-items-center rounded-full w-8 h-8 sm:w-9 sm:h-9 text-[12px] sm:text-[13px] font-semibold text-white bg-blue-600 shrink-0 shadow-sm">
             {user.name.charAt(0).toUpperCase()}
           </span>
-          <button className="hidden sm:flex items-center gap-1 outline-none text-[13px] sm:text-[14px] font-medium text-slate-800">
-            {user.role} <ChevronDown size={15} className={`transition-transform duration-200 ${showDropdown ? 'rotate-180' : ''}`} />
+          <button className="hidden sm:flex items-center gap-1.5 outline-none text-left" aria-label="Your account" title={`${user.name} · ${user.role} · ${user.business}`}>
+            <span className="flex flex-col leading-tight max-w-[160px]">
+              <span className="text-[13px] sm:text-[14px] font-semibold text-slate-800 truncate">{user.name}</span>
+              <span className="text-[11px] text-slate-500 truncate">{user.role} · {user.business}</span>
+            </span>
+            <ChevronDown size={15} className={`transition-transform duration-200 ${showDropdown ? 'rotate-180' : ''}`} />
           </button>
 
           {/* Dropdown Menu */}
@@ -304,6 +393,7 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
             <div className="absolute top-[110%] right-0 w-56 bg-white rounded-xl shadow-lg border border-slate-100 overflow-hidden z-50 animate-in slide-in-from-top-2 duration-200">
               <div className="p-4 border-b border-slate-50 bg-slate-50/50">
                 <p className="font-bold text-[14px] text-slate-800">{user.name}</p>
+                <p className="text-[12px] text-slate-500 truncate">{user.role} · {user.business}</p>
                 <p className="text-[12px] text-slate-500 truncate">{user.email}</p>
               </div>
               <div className="p-2 flex flex-col gap-1">
@@ -329,17 +419,12 @@ export function TopBar({ onOpenMobileMenu, onToggleSidebar, sidebarOpen = false,
     {/* Mobile Search Popup Modal */}
     {showMobileSearch && (
       <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex flex-col p-3 sm:hidden animate-in fade-in duration-150">
-        <div className="bg-white rounded-2xl p-2.5 shadow-xl border border-slate-200 flex items-center gap-2 animate-in slide-in-from-top-3 duration-200">
-          <Search size={18} className="shrink-0 text-slate-400 ml-1.5" />
-          <input
-            autoFocus
-            className="vw-search-input flex-1 bg-transparent outline-none border-none text-[14px] min-w-0 placeholder:text-slate-400"
-            placeholder="Search customers, orders, products..."
-          />
+        <div className="bg-white rounded-2xl p-2 shadow-xl border border-slate-200 flex items-center gap-1 animate-in slide-in-from-top-3 duration-200">
+          <GlobalSearch compact autoFocus onDone={() => setShowMobileSearch(false)} />
           <button
             type="button"
             onClick={() => setShowMobileSearch(false)}
-            className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+            className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer shrink-0"
             aria-label="Close search"
             title="Close search"
           >

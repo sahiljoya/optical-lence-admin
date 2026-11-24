@@ -4,11 +4,13 @@ import { ChevronDown, ChevronRight, ExternalLink, Loader2, Plus } from "lucide-r
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
 import { customerService } from "@/services/customerService";
+import { lensTypeLabel } from "@/lib/terms";
+import { formatPower as formatPowerText } from "@/lib/power";
+import { inr } from "@/lib/format";
 
 // One customer's full history for sales, accounts and support: orders (every line with product,
 // power and quantity), ledger transactions, returns, calls & visits, requests and support tickets.
 
-const inr = (n) => "₹" + Math.round(n || 0).toLocaleString("en-IN");
 const fmtDate = (d, withTime = false) => {
   if (!d) return "—";
   const date = new Date(d);
@@ -17,15 +19,7 @@ const fmtDate = (d, withTime = false) => {
     ? { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }
     : { day: "2-digit", month: "short", year: "numeric" });
 };
-const sign = (n) => `${n > 0 ? "+" : ""}${Number(n).toFixed(2)}`;
-const fmtPower = (item) => {
-  const parts = [];
-  if (item.sph !== null && item.sph !== undefined) parts.push(`SPH ${sign(item.sph)}`);
-  if (item.cyl !== null && item.cyl !== undefined && item.cyl !== 0) parts.push(`CYL ${sign(item.cyl)}`);
-  if (item.axis !== null && item.axis !== undefined) parts.push(`AXIS ${item.axis}°`);
-  if (item.add !== null && item.add !== undefined) parts.push(`ADD ${sign(item.add)}`);
-  return parts.join(" / ") || "—";
-};
+const fmtPower = (item) => formatPowerText(item);
 const productText = (p) =>
   p && typeof p === "object"
     ? [p.brand, p.product_name, p.index, p.base, p.coating].filter((v) => v !== null && v !== undefined && v !== "").join(" ")
@@ -143,7 +137,7 @@ function OrdersTab({ customerId }) {
                             <tr key={i._id || idx}>
                               <td className="px-3 py-2">
                                 <div className="font-semibold text-slate-800">{productText(i.product_id)}</div>
-                                <div className="text-[11px] text-slate-400 font-mono">{i.product_id?.product_code || ""}{i.product_id?.lens_type ? ` • ${i.product_id.lens_type}` : ""}{i.is_backorder ? " • Back-order" : ""}</div>
+                                <div className="text-[11px] text-slate-400 font-mono">{i.product_id?.product_code || ""}{i.product_id?.lens_type ? ` • ${lensTypeLabel(i.product_id.lens_type)}` : ""}{i.is_backorder ? " • Back-order" : ""}</div>
                               </td>
                               <td className="px-3 py-2 font-mono text-slate-700">{fmtPower(i)}</td>
                               <td className="px-3 py-2 text-center font-semibold">
@@ -223,8 +217,8 @@ function TransactionsTab({ customerId }) {
               <th className={th}>Date</th>
               <th className={th}>Entry</th>
               <th className={th}>Mode / Reference</th>
-              <th className={`${th} text-right`}>Bill (+)</th>
-              <th className={`${th} text-right`}>Payment (−)</th>
+              <th className={`${th} text-right`}>Debit (bill)</th>
+              <th className={`${th} text-right`}>Credit (payment)</th>
               <th className={`${th} text-right`}>Outstanding</th>
               <th className={th}>By</th>
             </tr>
@@ -234,15 +228,15 @@ function TransactionsTab({ customerId }) {
               <tr key={e._id} className="hover:bg-slate-50/50">
                 <td className={`${td} text-slate-600 whitespace-nowrap`}>{fmtDate(e.payment_date || e.created_at, true)}</td>
                 <td className={td}>
-                  <div className="font-semibold text-slate-800">{e.title || (e.type === "CREDIT" ? "Bill added" : "Payment received")}</div>
+                  <div className="font-semibold text-slate-800">{e.title || (e.type === "DEBIT" ? "Bill added" : "Payment received")}</div>
                   {e.remarks && <div className="text-[11px] text-slate-400 max-w-xs truncate">{e.remarks}</div>}
                 </td>
                 <td className={`${td} text-slate-600`}>
                   <div>{(e.payment_mode || "").replace(/_/g, " ")}</div>
                   <div className="text-[11px] text-slate-400 font-mono">{e.reference_number || ""}</div>
                 </td>
-                <td className={`${td} text-right font-bold text-rose-600`}>{e.type === "CREDIT" ? inr(e.amount) : ""}</td>
-                <td className={`${td} text-right font-bold text-emerald-600`}>{e.type === "DEBIT" ? inr(e.amount) : ""}</td>
+                <td className={`${td} text-right font-bold text-rose-600`}>{e.type === "DEBIT" ? inr(e.amount) : ""}</td>
+                <td className={`${td} text-right font-bold text-emerald-600`}>{e.type === "CREDIT" ? inr(e.amount) : ""}</td>
                 <td className={`${td} text-right text-slate-700`}>{e.outstanding !== null && e.outstanding !== undefined ? inr(e.outstanding) : "—"}</td>
                 <td className={`${td} text-slate-500 text-[12px]`}>{e.staff_id?.name || "System"}</td>
               </tr>

@@ -6,8 +6,10 @@ import { Link } from "@tanstack/react-router";
 import { orderApi } from "@/services/orderApi";
 import { DispatchOrderModal } from "@/components/orders/DispatchOrderModal";
 import { notify } from "@/lib/notify";
+import { useConfirm } from "@/hooks/useConfirm";
 
 export function OrderActions({ order, onUpdate, hideView = false, size = "sm" }) {
+  const { confirm, confirmDialog } = useConfirm();
   const [modalOpen, setModalOpen] = useState(false);
   const [shortage, setShortage] = useState(null); // { confirmedCount, totalCount, shortItems } or null
   const [busy, setBusy] = useState(false);
@@ -65,15 +67,15 @@ export function OrderActions({ order, onUpdate, hideView = false, size = "sm" })
     await orderApi.advanceStatus(orderId, "DELIVERED");
   }, `Order ${order.id} marked delivered`);
 
-  const handleRemoveUrgent = () => {
-    if (!window.confirm(`Remove urgent status and refund the urgent surcharge for order ${order.id}?`)) return;
+  const handleRemoveUrgent = async () => {
+    if (!(await confirm(`The urgent surcharge on order ${order.id} is refunded.`, { title: "Remove urgent status?", acceptLabel: "Remove urgent", danger: true }))) return;
     run(async () => {
       await orderApi.removeUrgent(orderId);
     }, `Order ${order.id} downgraded to normal — urgent charge refunded`);
   };
 
-  const handleCancel = () => {
-    if (!window.confirm(`Cancel order ${order.id}? Any reserved stock and credit will be released.`)) return;
+  const handleCancel = async () => {
+    if (!(await confirm("Any reserved stock and credit will be released.", { title: `Cancel order ${order.id}?`, acceptLabel: "Cancel order", danger: true }))) return;
     run(async () => {
       await orderApi.cancelOrder(orderId);
     }, `Order ${order.id} cancelled`);
@@ -207,6 +209,7 @@ export function OrderActions({ order, onUpdate, hideView = false, size = "sm" })
           </div>
         </div>
       )}
+      {confirmDialog}
     </div>
   );
 }

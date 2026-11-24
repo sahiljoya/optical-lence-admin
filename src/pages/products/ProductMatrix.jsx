@@ -5,6 +5,7 @@ import { productApi, warehouseApi } from "../../services/productApi";
 import { MatrixEditor, defaultRangeConfigFromProduct } from "./MatrixEditor";
 import { notify } from "@/lib/notify";
 import "@/styles/veriwide.css";
+import { lensTypeLabel } from "@/lib/terms";
 
 export function ProductMatrix() {
   const { id } = useParams({ strict: false });
@@ -82,7 +83,7 @@ export function ProductMatrix() {
           </Link>
           <div className="min-w-0">
             <h1 className="text-base sm:text-xl md:text-2xl font-bold text-slate-900 tracking-tight truncate">
-              {product.brand} - {product.lens_type}
+              {product.brand} - {lensTypeLabel(product.lens_type)}
             </h1>
             <p className="text-[11px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 truncate font-mono">
               Matrix & Inventory ({product.product_code || id})

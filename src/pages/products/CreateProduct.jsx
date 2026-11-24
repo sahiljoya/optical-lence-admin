@@ -33,8 +33,11 @@ import { DeptBadge } from "@/components/common/DeptBadge";
 import { AddBrandModal } from "@/components/products/AddBrandModal";
 import { ImageUploadInput } from "@/components/common/ImageUploadInput";
 import "@/styles/veriwide.css";
+import { LENS_TYPES, lensTypeLabel } from "@/lib/terms";
+import { useStockGrades, gradeLabel } from "@/hooks/useStockGrades";
 
 export function CreateProduct() {
+  const { grades: stockGrades } = useStockGrades();
   const navigate = useNavigate();
   const routeSearch = useSearch({ strict: false });
   const [currentStep, setCurrentStep] = useState(1); // 1 = Details & Range, 2 = Full-Page Matrix Chart
@@ -57,7 +60,7 @@ export function CreateProduct() {
     tier_prices: { courier: 120, stock_a: 110, stock_a_plus: 105, stock_platinum: 100 },
     range_label: "",
     return_status: "Can Take",
-    low_stock_threshold: 15,
+    stock_grade: "",
     sale_unit: "piece",
   });
 
@@ -498,7 +501,7 @@ export function CreateProduct() {
             locations: !isNA && qty > 0 && isValidLocId ? [{ warehouse_location_id: locId, quantity: qty }] : [],
             quantity: qty,
             total_quantity: qty,
-            status: isNA ? "out_of_stock" : c.status,
+            status: isNA ? "not_kept" : c.status === "not_kept" ? "available" : c.status,
           };
         })
       );
@@ -545,7 +548,7 @@ export function CreateProduct() {
             locations: !isNA && rQty > 0 && isValidTarget ? [{ warehouse_location_id: targetLocId, quantity: rQty }] : [],
             quantity: rQty,
             total_quantity: rQty,
-            status: isNA ? "out_of_stock" : "available",
+            status: isNA ? "not_kept" : "available",
           };
         })
       );
@@ -700,10 +703,7 @@ export function CreateProduct() {
                     onChange={(e) => setProductData({ ...productData, lens_type: e.target.value })}
                     className="w-full h-9 sm:h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs transition-all"
                   >
-                    <option value="Single Vision">Single Vision (SV)</option>
-                    <option value="Progressive">Progressive (PG)</option>
-                    <option value="KT">Bifocal (KT)</option>
-                    <option value="RX">RX (Made-to-order)</option>
+                    {LENS_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </select>
                 </div>
                 <div>
@@ -813,7 +813,7 @@ export function CreateProduct() {
                 </h4>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
                   <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Courier</label>
+                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Retailer</label>
                     <input
                       type="number"
                       value={productData.tier_prices.courier}
@@ -830,7 +830,7 @@ export function CreateProduct() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Stock A</label>
+                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Small wholesaler</label>
                     <input
                       type="number"
                       value={productData.tier_prices.stock_a}
@@ -848,7 +848,7 @@ export function CreateProduct() {
                   </div>
                   <div>
                     <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">
-                      Stock A+
+                      Medium wholesaler
                     </label>
                     <input
                       type="number"
@@ -867,7 +867,7 @@ export function CreateProduct() {
                   </div>
                   <div>
                     <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">
-                      Platinum
+                      Big wholesaler
                     </label>
                     <input
                       type="number"
@@ -943,20 +943,16 @@ export function CreateProduct() {
                 </div>
                 <div>
                   <label className="block text-[11px] sm:text-xs font-bold text-slate-700 mb-1 sm:mb-1.5 flex items-center justify-between">
-                    Low Stock Alert Threshold <DeptBadge dept="purchase" />
+                    Stock grade <DeptBadge dept="purchase" />
                   </label>
-                  <input
-                    type="number"
-                    value={productData.low_stock_threshold ?? ""}
-                    onChange={(e) =>
-                      setProductData({
-                        ...productData,
-                        low_stock_threshold: e.target.value === "" ? null : parseInt(e.target.value),
-                      })
-                    }
-                    className="w-full h-9 sm:h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] font-mono text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs transition-all"
-                    placeholder="Default (10)"
-                  />
+                  <select
+                    value={productData.stock_grade || ""}
+                    onChange={(e) => setProductData({ ...productData, stock_grade: e.target.value })}
+                    className="w-full h-9 sm:h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs transition-all"
+                  >
+                    <option value="">No grade (every shop)</option>
+                    {stockGrades.map((g) => <option key={g.code} value={g.code}>{gradeLabel(g)}</option>)}
+                  </select>
                 </div>
               </div>
             </div>
@@ -1155,7 +1151,7 @@ export function CreateProduct() {
                 </span>
                 <span className="text-slate-500">•</span>
                 <span className="bg-slate-700/80 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-semibold text-blue-200">
-                  {productData.lens_type}
+                  {lensTypeLabel(productData.lens_type)}
                 </span>
                 <span className="text-slate-500">•</span>
                 <span className="bg-slate-700/80 px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-mono text-emerald-200">

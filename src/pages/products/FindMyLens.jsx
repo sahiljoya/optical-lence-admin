@@ -4,6 +4,8 @@ import { productApi, brandApi } from "../../services/productApi";
 import { notify } from "@/lib/notify";
 import { PowerInput } from "@/components/common/PowerInput";
 import "@/styles/veriwide.css";
+import { LENS_TYPES, lensTypeLabel } from "@/lib/terms";
+import { formatPower as formatPowerText } from "@/lib/power";
 
 // Section 8's confirmed "Find My Lens" smart search: by SPH/CYL (+AXIS/ADD for Progressive/KT),
 // across every brand, with price and exact rack location — pulls directly from each SKU's
@@ -93,10 +95,7 @@ export function FindMyLens() {
               className="w-full h-10 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500"
             >
               <option value="">Any</option>
-              <option value="Single Vision">Single Vision</option>
-              <option value="Progressive">Progressive</option>
-              <option value="KT">Bifocal (KT)</option>
-              <option value="RX">RX</option>
+              {LENS_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
             </select>
           </div>
           <div>
@@ -202,16 +201,11 @@ export function FindMyLens() {
                         <div className="text-[11px] text-slate-500">{r.product_code}</div>
                       </td>
                       <td className="p-3 border-b border-slate-100 text-slate-600">
-                        {r.lens_type} · {r.index} · {r.base} · {r.coating}
+                        {lensTypeLabel(r.lens_type)} · {r.index} · {r.base} · {r.coating}
                       </td>
                       <td className="p-3 border-b border-slate-100 font-mono">
                         {r.matched_power ? (
-                          <>
-                            SPH {r.matched_power.sph}{" "}
-                            {r.matched_power.cyl !== null ? `CYL ${r.matched_power.cyl}` : ""}{" "}
-                            {r.matched_power.axis ? `X${r.matched_power.axis}` : ""}{" "}
-                            {r.matched_power.add ? `ADD +${r.matched_power.add}` : ""}
-                          </>
+                          <>{formatPowerText(r.matched_power)}</>
                         ) : (
                           <span className="text-slate-400">No exact match</span>
                         )}

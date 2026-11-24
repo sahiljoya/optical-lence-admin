@@ -16,6 +16,8 @@ import { DispatchOrderModal } from "@/components/orders/DispatchOrderModal";
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
+import { formatPower as formatPowerText } from "@/lib/power";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
 const STATUS_COLOR = {
   CONFIRMED: "bg-blue-100 text-blue-700 border-blue-200",
@@ -34,7 +36,8 @@ export function PickList() {
   // Queue Pagination and Search State
   const [search, setSearch] = useState("");
   const [queuePage, setQueuePage] = useState(1);
-  const [queuePageSize, setQueuePageSize] = useState(10);
+  // Long list: 50 orders at a time (manual 5.3). The search still looks through every order.
+  const [queuePageSize, setQueuePageSize] = useState(PAGE_STEP);
 
   const filteredQueue = useMemo(() => {
     if (!search.trim()) return queue;
@@ -47,14 +50,11 @@ export function PickList() {
     });
   }, [queue, search]);
 
-  const totalQueuePages = Math.ceil(filteredQueue.length / queuePageSize) || 1;
-  const paginatedQueue = useMemo(() => {
-    const start = (queuePage - 1) * queuePageSize;
-    return filteredQueue.slice(start, start + queuePageSize);
-  }, [filteredQueue, queuePage, queuePageSize]);
+  const paginatedQueue = useMemo(() => filteredQueue.slice(0, queuePageSize), [filteredQueue, queuePageSize]);
 
   useEffect(() => {
     setQueuePage(1);
+    setQueuePageSize(PAGE_STEP);
   }, [search]);
 
   // Unified Dispatch Modal State
@@ -201,34 +201,9 @@ export function PickList() {
             </div>
           )}
 
-          {/* Queue Pagination Footer */}
-          {!loadingQueue && filteredQueue.length > 0 && (
-            <div className="p-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between text-[11px] text-slate-500">
-              <span>
-                {Math.min((queuePage - 1) * queuePageSize + 1, filteredQueue.length)}–{Math.min(queuePage * queuePageSize, filteredQueue.length)} of {filteredQueue.length}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setQueuePage((p) => Math.max(1, p - 1))}
-                  disabled={queuePage === 1}
-                  className="w-6 h-6 flex items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  title="Previous"
-                >
-                  <ChevronLeft size={13} />
-                </button>
-                <span className="text-[10px] font-semibold text-slate-700 px-1">
-                  {queuePage}/{totalQueuePages}
-                </span>
-                <button
-                  onClick={() => setQueuePage((p) => Math.min(totalQueuePages, p + 1))}
-                  disabled={queuePage === totalQueuePages}
-                  className="w-6 h-6 flex items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                  title="Next"
-                >
-                  <ChevronRight size={13} />
-                </button>
-              </div>
-            </div>
+          {/* 50 orders at a time: Show 50 more / Show all (manual 5.3) */}
+          {!loadingQueue && (
+            <ShowMore compact shown={paginatedQueue.length} total={filteredQueue.length} onMore={() => setQueuePageSize((s) => s + PAGE_STEP)} onAll={() => setQueuePageSize(Math.max(filteredQueue.length, PAGE_STEP))} noun="orders" />
           )}
         </div>
 
@@ -307,8 +282,7 @@ export function PickList() {
                           <span className="text-slate-400 font-normal">{item.product_id?.product_code}</span>
                         </div>
                         <div className="text-[12px] text-slate-500 mt-0.5 font-mono">
-                          SPH {item.sph} {item.cyl !== null && item.cyl !== undefined ? `CYL ${item.cyl}` : ""}{" "}
-                          {item.axis ? `X${item.axis}` : ""} {item.add ? `ADD +${item.add}` : ""}
+                          {formatPowerText(item)}
                         </div>
                       </div>
                       <div className="text-right">
