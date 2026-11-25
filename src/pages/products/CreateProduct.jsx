@@ -1,3 +1,4 @@
+import { BusinessPrices, initialBusinessPrices, pricesPayload } from "@/components/products/BusinessPrices";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -46,6 +47,7 @@ export function CreateProduct() {
   const [showBrandModal, setShowBrandModal] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  const [businessPrices, setBusinessPrices] = useState(() => initialBusinessPrices({ tier_prices: { courier: 120, stock_a: 110, stock_a_plus: 105, stock_platinum: 100 } }));
   const [productData, setProductData] = useState({
     brand: routeSearch?.brand || "",
     product_image: "",
@@ -428,6 +430,7 @@ export function CreateProduct() {
         String(rangeConfig.sph.max).trim() !== "";
       const productPayload = {
         ...productData,
+        ...pricesPayload(businessPrices),
         product_code: sku,
         min_sph: hasSph ? parseFloat(rangeConfig.sph.min) : 0,
         max_sph: hasSph ? parseFloat(rangeConfig.sph.max) : 0,
@@ -802,89 +805,9 @@ export function CreateProduct() {
                 </div>
               </div>
 
-              {/* Tier Pricing */}
+              {/* Grade prices per business, per pair (blank = Price on request) */}
               <div className="border-t border-slate-100 pt-3.5 sm:pt-4 mt-2">
-                <h4 className="text-[11px] sm:text-xs font-bold text-slate-600 mb-2.5 sm:mb-3 uppercase flex items-center gap-2 flex-wrap">
-                  Tier Pricing{" "}
-                  <span className="text-slate-400 normal-case font-medium">
-                    (applies to this product's power range)
-                  </span>{" "}
-                  <DeptBadge dept="sales" />
-                </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-                  <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Retailer</label>
-                    <input
-                      type="number"
-                      value={productData.tier_prices.courier}
-                      onChange={(e) =>
-                        setProductData({
-                          ...productData,
-                          tier_prices: {
-                            ...productData.tier_prices,
-                            courier: parseInt(e.target.value),
-                          },
-                        })
-                      }
-                      className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] font-mono font-semibold text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">Small wholesaler</label>
-                    <input
-                      type="number"
-                      value={productData.tier_prices.stock_a}
-                      onChange={(e) =>
-                        setProductData({
-                          ...productData,
-                          tier_prices: {
-                            ...productData.tier_prices,
-                            stock_a: parseInt(e.target.value),
-                          },
-                        })
-                      }
-                      className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] font-mono font-semibold text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">
-                      Medium wholesaler
-                    </label>
-                    <input
-                      type="number"
-                      value={productData.tier_prices.stock_a_plus}
-                      onChange={(e) =>
-                        setProductData({
-                          ...productData,
-                          tier_prices: {
-                            ...productData.tier_prices,
-                            stock_a_plus: parseInt(e.target.value),
-                          },
-                        })
-                      }
-                      className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] font-mono font-semibold text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-500 mb-1">
-                      Big wholesaler
-                    </label>
-                    <input
-                      type="number"
-                      value={productData.tier_prices.stock_platinum}
-                      onChange={(e) =>
-                        setProductData({
-                          ...productData,
-                          tier_prices: {
-                            ...productData.tier_prices,
-                            stock_platinum: parseInt(e.target.value),
-                          },
-                        })
-                      }
-                      className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-[13px] font-mono font-semibold text-slate-800 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 shadow-xs focus:outline-none"
-                    />
-                  </div>
-                </div>
+                <BusinessPrices value={businessPrices} onChange={setBusinessPrices} />
               </div>
             </div>
 

@@ -30,8 +30,9 @@ export const customerService = {
   updateCustomerGstRate: (customerId, negotiated_gst_rate) =>
     makeRequestAuth("post", "/admin/customer/update-gst-rate", { customerId, negotiated_gst_rate }),
 
-  updateAccountStatus: (customerId, account_status) =>
-    makeRequestAuth("post", "/admin/customer/update-account-status", { customerId, account_status }),
+  // A status is chosen with a reason (manual 11).
+  updateAccountStatus: (customerId, account_status, reason) =>
+    makeRequestAuth("post", "/admin/customer/update-account-status", { customerId, account_status, reason }),
 
   resetDevice: (customerId, platform, deviceId) => makeRequestAuth("post", "/admin/customer/reset-device", { customerId, platform, deviceId }),
 
@@ -64,6 +65,22 @@ export const customerService = {
   getRecentOrders: (customerId, params = {}) => makeRequestAuth("get", `/admin/customer/${customerId}/orders`, params),
 
   getOrderVolume: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/order-volume`),
+
+  // What the shop pays for these products (sub price → business + grade list → on request), per pair.
+  getPrices: (customerId, productIds) => makeRequestAuth("post", `/admin/customer/${customerId}/prices`, { productIds }),
+
+  // The customer detail panel (manual section 11).
+  revealAadhaar: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/aadhaar`),
+  setSwitches: (customerId, data) => makeRequestAuth("post", `/admin/customer/${customerId}/switches`, data),
+  setDistributor: (customerId, on) => makeRequestAuth("post", `/admin/customer/${customerId}/distributor`, { on }),
+  moveRetailer: (customerId, distributorId) => makeRequestAuth("post", `/admin/customer/${customerId}/move-retailer`, { distributorId }),
+  getRetailers: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/retailers`),
+  getActivity: (customerId, params = {}) => makeRequestAuth("get", `/admin/customer/${customerId}/activity`, params),
+
+  // The customer page (manual section 10): everything for the overview in one call.
+  getOverview: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/overview`),
+  // Products to push and the sales pitch (manual 10.4).
+  setPush: (customerId, data) => makeRequestAuth("post", `/admin/customer/${customerId}/push`, data),
 
   getCart: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/cart`),
   getCustomerNegotiatedPrices: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/negotiated-prices`),

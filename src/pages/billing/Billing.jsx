@@ -5,6 +5,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recha
 import { notify } from "@/lib/notify";
 import { priceGradeLabel } from "@/lib/terms";
 import { customerService } from "@/services/customerService";
+import { PaymentReminders } from "./PaymentReminders";
 import { billingService } from "@/services/billingService";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
@@ -154,6 +155,8 @@ export function Billing() {
     { id: "hold", label: "Hold / Limit Exceeded" },
     ...(canApproveLimits ? [{ id: "limit_requests", label: "Limit Requests", badge: limitRequests.filter(r => r.status === "PENDING").length }] : []),
     ...(canApproveDiscounts ? [{ id: "discount_requests", label: "Discount Requests", badge: discountRequests.length }] : []),
+    // Manual 29.8: payment plans and internal reminders.
+    { id: "reminders", label: "Payment reminders" },
   ];
 
   // For request tabs, we filter client-side since requests are fewer in number
@@ -177,6 +180,18 @@ export function Billing() {
 
   const startIndex = (currentPage - 1) * pageSize;
   const endIndex = Math.min(currentPage * pageSize, totalAccounts);
+
+  // ?ledger=<shop id> opens that shop's ledger at once (the customer page's "View ledger →").
+  useEffect(() => {
+    const cid = routeSearch?.ledger;
+    if (!cid) return;
+    customerService.getCustomerById(cid).then((res) => {
+      const c = res?.data;
+      if (!c) return;
+      handleLedgerClick({ id: c._id, customer: c.company_name || c.name, city: c.city, used_balance: c.used_balance || 0, credit_limit: c.credit_limit || 0 });
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeSearch?.ledger]);
 
   const handleReceiveClick = (customer) => {
     setSelectedCustomer(customer);
@@ -447,7 +462,7 @@ export function Billing() {
       </div>
 
       {/* Stats Summary with Charts */}
-      {activeTab !== "limit_requests" && activeTab !== "discount_requests" && (
+      {activeTab !== "limit_requests" && activeTab !== "discount_requests" && activeTab !== "reminders" && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
           <div className="vw-card p-5 border-l-4 border-l-rose-500 flex flex-col justify-center bg-gradient-to-br from-white to-rose-50/30">
             <p className="text-[13px] font-bold text-slate-500 uppercase tracking-wider">Total Outstanding Due</p>
@@ -533,8 +548,10 @@ export function Billing() {
         </div>
       </div>
 
+      {activeTab === "reminders" && <div className="mt-6"><PaymentReminders /></div>}
+
       {/* Content Area */}
-      <div className="mt-6 vw-card overflow-hidden">
+      {activeTab !== "reminders" && <div className="mt-6 vw-card overflow-hidden">
         
         {/* Limit Requests View */}
         {activeTab === "limit_requests" ? (
@@ -784,7 +801,7 @@ export function Billing() {
             <ShowMore shown={ledgers.length} total={totalAccounts} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(totalAccounts)} noun="accounts" />
           </>
         )}
-      </div>
+      </div>}
 
       {/* Receive Payment Modal */}
       {showReceiveModal && selectedCustomer && (

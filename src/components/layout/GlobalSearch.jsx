@@ -4,7 +4,7 @@ import { Search, Loader2, Users, ClipboardList, Package, X } from "lucide-react"
 import { navService } from "@/services/navService";
 
 const GROUPS = [
-  { key: "customers", title: "Customers", icon: Users, to: (r) => ({ to: "/customer/$id", params: { id: r._id } }), main: (r) => r.name, sub: (r) => [r.person, r.place, r.account_status].filter(Boolean).join(" · ") },
+  { key: "customers", title: "Customers", icon: Users, to: (r) => ({ to: "/customer/$id", params: { id: r._id } }), main: (r) => r.name, sub: (r) => [r.code, r.person, r.place, r.account_status].filter(Boolean).join(" · ") },
   { key: "orders", title: "Orders", icon: ClipboardList, to: (r) => ({ to: "/orders/$id", params: { id: r._id } }), main: (r) => r.order_number, sub: (r) => [r.shop, r.status ? r.status.charAt(0) + r.status.slice(1).toLowerCase().replace(/_/g, " ") : ""].filter(Boolean).join(" · ") },
   { key: "products", title: "Products", icon: Package, to: (r) => ({ to: "/products/$id", params: { id: r._id } }), main: (r) => r.name, sub: (r) => [r.detail, r.product_code].filter(Boolean).join(" · ") },
 ];

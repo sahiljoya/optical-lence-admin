@@ -24,7 +24,7 @@ const CATEGORIES = [
   { id: "STAFF", label: "Team & Roles" },
   { id: "INVENTORY", label: "Products & Stock" },
   { id: "SYSTEM", label: "System & Courier" },
-  { id: "TASKS", label: "Tasks" }
+  { id: "TASKS", label: "Tasks & Calendar" }
 ];
 
 const formatActionLabel = (action = "") =>

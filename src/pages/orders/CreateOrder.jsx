@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Search, ShoppingCart, User, AlertTriangle, CheckCircle2, Trash2, Zap } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { customerService } from "@/services/customerService";
@@ -64,6 +64,16 @@ export function CreateOrder() {
     }
   };
 
+  // ?customer=<id> picks the shop at once (the customer page's "Create order").
+  const routeCustomer = useSearch({ strict: false })?.customer;
+  useEffect(() => {
+    if (!routeCustomer) return;
+    // Search by the shop's phone so it is in the list, then pick it.
+    customerService.getCustomerById(String(routeCustomer)).then((res) => { if (res?.data?.phone) setCustomerSearch(res.data.phone); }).catch(() => {});
+    selectCustomer(String(routeCustomer));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeCustomer]);
+
   const handleSearchLens = async () => {
     if (!rx.sph) {
       notify.warning("Enter at least SPH to search.");
@@ -82,11 +92,31 @@ export function CreateOrder() {
   };
 
   // Piece / pair: any product can be ordered either way; a line starts in the product's default
-  // unit. Prices from the catalog are per piece; a pair line is priced per pair (2 pieces).
+  // unit. Prices are PER PAIR; one piece (half a pair) costs half.
   const PIECES_PER_UNIT = { piece: 1, pair: 2 };
+  // The shop's own price for each lens found (sub price → its business + grade list → on request).
+  const [shopPrices, setShopPrices] = useState({});
+  useEffect(() => {
+    if (!selectedCustomerId || lensResults.length === 0) { setShopPrices({}); return; }
+    customerService.getPrices(selectedCustomerId, lensResults.map((l) => String(l.product_id)))
+      .then((r) => setShopPrices(Object.fromEntries((r.data || []).map((x) => [String(x.product_id), x]))))
+      .catch(() => setShopPrices({}));
+  }, [selectedCustomerId, lensResults]);
+  const priceText = (lens) => {
+    const p = shopPrices[String(lens.product_id)];
+    if (!selectedCustomerId) return "choose a shop to see its price";
+    if (!p) return "…";
+    if (p.source === "exclusive") return "City-exclusive to another shop";
+    if (p.price_per_pair === null) return "Price on request";
+    return `₹${p.price_per_pair}/pair${p.source === "sub" ? " (special)" : ""}`;
+  };
+
   const addToCart = (lens) => {
     const qty = Number(qtyByProduct[lens.product_id] || 1);
     if (qty <= 0) return;
+    if (!selectedCustomerId) return notify.warning("Select a customer first.");
+    const pr = shopPrices[String(lens.product_id)];
+    if (pr?.source === "exclusive") return notify.error("This lens is city-exclusive to another shop in this city and cannot be ordered.");
     const saleUnit = lens.sale_unit || "piece";
     const unit = saleUnit === "pair" ? "pair" : "piece";
     setCart(prev => [...prev, {
@@ -102,7 +132,9 @@ export function CreateOrder() {
       qty,
       saleUnit,
       unit,
-      unitPrice: (Number(lens.min_selling_price) || 0) * PIECES_PER_UNIT[unit],
+      // Per piece = half the pair price. On request: empty, the quoted price must be typed in.
+      unitPrice: pr?.price_per_piece ? +(pr.price_per_piece * PIECES_PER_UNIT[unit]).toFixed(2) : 0,
+      onRequest: !pr || pr.price_per_pair === null,
     }]);
   };
 
@@ -137,6 +169,7 @@ export function CreateOrder() {
   const handlePlaceOrder = async () => {
     if (!selectedCustomer) return notify.warning("Select a customer first.");
     if (cart.length === 0) return notify.warning("Cart is empty.");
+    if (cart.some((c) => !(c.unitPrice > 0))) return notify.warning("Every line needs a price. For a lens on request, type the price quoted to the shop.");
     setPlacing(true);
     try {
       const res = await orderApi.createOrder({
@@ -235,7 +268,7 @@ export function CreateOrder() {
                     <div className="min-w-0">
                       <div className="font-bold text-[13px] text-slate-800 truncate">{lens.brand} — {lens.product_code}</div>
                       <div className="text-[11px] text-slate-500">{lensTypeLabel(lens.lens_type)} • {lens.coating} • Index {lens.index}</div>
-                      <div className="text-[11px] font-mono text-slate-400">₹{lens.min_selling_price}/pc • Stock: {lens.matched_power?.total_quantity ?? 0} pcs • Default: {lens.sale_unit === "pair" ? "pair" : "piece"}</div>
+                      <div className="text-[11px] font-mono text-slate-400">{priceText(lens)} • Stock: {lens.matched_power?.total_quantity ?? 0} pcs • Default: {lens.sale_unit === "pair" ? "pair" : "piece"}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <input
@@ -290,7 +323,7 @@ export function CreateOrder() {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="text-[12px] text-slate-400">₹</span>
-                      <input type="number" value={item.unitPrice} onChange={e => updateCartPrice(item.key, e.target.value)} aria-label={`Price per ${item.unit}`} className="w-20 h-7 px-1 border border-slate-200 rounded text-right text-[12px] font-bold text-blue-700" />
+                      <input type="number" value={item.unitPrice || ""} placeholder={item.onRequest ? "Quoted price" : "Price"} onChange={e => updateCartPrice(item.key, e.target.value)} aria-label={`Price per ${item.unit}`} className="w-20 h-7 px-1 border border-slate-200 rounded text-right text-[12px] font-bold text-blue-700" />
                       <span className="text-[11px] text-slate-400">/{item.unit === "pair" ? "pair" : "pc"}</span>
                     </div>
                   </div>

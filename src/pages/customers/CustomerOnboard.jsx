@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Link as LinkIcon,
@@ -27,6 +27,17 @@ import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
 
+// Same rule as the server (backend utils/phone.js): 10 digits starting 6-9; spaces, dashes and
+// a leading +91 / 91 / 0 are allowed.
+const MOBILE_MESSAGE = "Mobile number must be 10 digits and start with 6, 7, 8 or 9.";
+const isMobile = (v) => {
+  let s = String(v || "").replace(/[\s\-()]/g, "");
+  if (s.startsWith("+91")) s = s.slice(3);
+  else if (s.length === 12 && s.startsWith("91")) s = s.slice(2);
+  else if (s.length === 11 && s.startsWith("0")) s = s.slice(1);
+  return /^[6-9]\d{9}$/.test(s);
+};
+
 export function CustomerOnboard() {
   const navigate = useNavigate();
 
@@ -38,6 +49,13 @@ export function CustomerOnboard() {
   }, []);
 
   const [activeTab, setActiveTab] = useState("direct"); // "direct" | "invite"
+  // Add retailer (manual 11): ?distributor=<id> puts the new shop under that distributor.
+  const distributorId = useSearch({ strict: false })?.distributor || "";
+  const [distributor, setDistributor] = useState(null);
+  useEffect(() => {
+    if (!distributorId) return;
+    customerService.getCustomerById(String(distributorId)).then((r) => setDistributor(r.data || null)).catch(() => setDistributor(null));
+  }, [distributorId]);
   const [inviteLink, setInviteLink] = useState("");
   const [isPending, setIsPending] = useState(false);
   const [couriers, setCouriers] = useState([]);
@@ -119,6 +137,10 @@ export function CustomerOnboard() {
 
   const handleGenerateLink = async (e) => {
     e.preventDefault();
+    if (!isMobile(inviteData.phone)) {
+      notify.warning(MOBILE_MESSAGE);
+      return;
+    }
     setIsPending(true);
     try {
       const res = await customerService.generateInvite(inviteData);
@@ -136,11 +158,20 @@ export function CustomerOnboard() {
       notify.warning("Owner Name and Phone Number are required.");
       return;
     }
+    if (!isMobile(formData.phone)) {
+      notify.warning(MOBILE_MESSAGE);
+      return;
+    }
+    if (formData.whatsapp_number && !isMobile(formData.whatsapp_number)) {
+      notify.warning("WhatsApp number: " + MOBILE_MESSAGE.charAt(0).toLowerCase() + MOBILE_MESSAGE.slice(1));
+      return;
+    }
     setIsPending(true);
     try {
-      await customerService.createCustomer(formData);
+      await customerService.createCustomer(distributorId ? { ...formData, distributor_id: String(distributorId) } : formData);
       notify.success("Customer Onboarding submitted! Sent to Accounts Team for Verification.");
-      navigate({ to: "/customers" });
+      if (distributorId) navigate({ to: `/customer/${distributorId}` });
+      else navigate({ to: "/customers" });
     } catch (err) {
       notify.error(err.message || "Failed to submit customer onboarding.");
     } finally {
@@ -169,8 +200,14 @@ export function CustomerOnboard() {
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 mb-3.5 sm:mb-6 border-b border-border overflow-x-auto whitespace-nowrap pb-px scrollbar-none">
+      {distributorId && (
+        <div className="mb-4 rounded-xl px-4 py-3 text-[13px]" style={{ background: "var(--p-process-bg)", color: "var(--p-process)" }}>
+          New retailer under <b>{distributor ? distributor.company_name || distributor.name : "the distributor"}</b>. It is approved like any new shop.
+        </div>
+      )}
+
+      {/* Tabs (an invite link cannot carry a distributor, so a retailer is added directly) */}
+      {!distributorId && <div className="flex items-center gap-2 mb-3.5 sm:mb-6 border-b border-border overflow-x-auto whitespace-nowrap pb-px scrollbar-none">
         <button
           onClick={() => setActiveTab("direct")}
           className={`flex items-center gap-1.5 sm:gap-2 px-3 sm:px-5 py-2 sm:py-3 text-[11px] sm:text-xs md:text-sm font-semibold transition-all border-b-2 -mb-[1px] cursor-pointer shrink-0 ${
@@ -191,7 +228,7 @@ export function CustomerOnboard() {
         >
           <LinkIcon size={15} className="sm:w-4 sm:h-4" /> Generate Invite Link
         </button>
-      </div>
+      </div>}
 
       {/* Main Form Card */}
       <div className="vw-card overflow-hidden" style={{ padding: 0 }}>

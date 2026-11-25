@@ -16,6 +16,14 @@ import "@/styles/veriwide.css";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
 import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 
+// Manual 9.2: who brought the shop in. Older shops were saved before this was recorded.
+const addedByText = (c) => {
+  const who = c?.added_by?.name;
+  if (c?.added_via === "invite") return who ? `Invite link from ${who}` : "Registered with an invite link";
+  if (who) return `Added by ${who}`;
+  return "Added by: not recorded";
+};
+
 export function PendingAccounts() {
   const navigate = useNavigate();
   const isOwnerAdmin = getItem("admin_user")?.role?.name === "admin";
@@ -23,6 +31,7 @@ export function PendingAccounts() {
   const [loading, setLoading] = useState(true);
   const [isPending, setIsPending] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [revealed, setRevealed] = useState({}); // full Aadhaar numbers seen with "Show"
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [isRejecting, setIsRejecting] = useState(false);
@@ -235,7 +244,7 @@ export function PendingAccounts() {
                   <td className="py-2.5 sm:py-3 px-3 sm:px-4 text-slate-600 text-[10px] sm:text-xs md:text-[13px]">{c.city || "-"}</td>
                   <td className="py-2.5 sm:py-3 px-3 sm:px-4">
                     <div className="text-slate-700 text-[10px] sm:text-xs md:text-[13px] font-mono">{c.created_at || c.date}</div>
-                    <div className="text-slate-400 mt-0.5 text-[9px] sm:text-[10px] md:text-xs">Just now</div>
+                    <div className="text-slate-500 mt-0.5 text-[9px] sm:text-[10px] md:text-xs">{addedByText(c)}</div>
                   </td>
                   <td className="py-2.5 sm:py-3 px-3 sm:px-4">
                     <StatusPill status="pending_approval" />
@@ -311,9 +320,9 @@ export function PendingAccounts() {
                     <User size={16} className="sm:w-[18px] sm:h-[18px]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[9px] sm:text-[10px] font-bold text-indigo-600 uppercase tracking-wider">Onboarded By (Salesperson)</div>
-                    <div className="font-semibold text-slate-900 text-xs sm:text-[13px] md:text-sm truncate">
-                      {selectedCustomer.assigned_salesperson?.name || "Direct / Self-Registered"}
+                    <div className="font-semibold text-slate-900 text-xs sm:text-[13px] md:text-sm truncate">{addedByText(selectedCustomer)}</div>
+                    <div className="text-[10px] sm:text-[11px] text-indigo-700">
+                      Salesperson: {selectedCustomer.assigned_salesperson?.name || "not assigned"}
                     </div>
                   </div>
                 </div>
@@ -363,7 +372,14 @@ export function PendingAccounts() {
                   </div>
                   <div>
                     <span className="text-slate-500 text-[9px] sm:text-[10px] block uppercase font-medium">Aadhar Number</span>
-                    <span className="font-mono font-bold text-slate-800">{selectedCustomer.adhar_number || "N/A"}</span>
+                    <span className="font-mono font-bold text-slate-800">{revealed[selectedCustomer.id] || selectedCustomer.adhar_number || "N/A"}</span>
+                    {/* Shown masked (manual 11); Owner and Accounts can see it in full, which is logged. */}
+                    {selectedCustomer.adhar_number && !revealed[selectedCustomer.id] && ["admin", "accounts"].includes(getItem("admin_user")?.role?.name) && (
+                      <button type="button" onClick={async () => {
+                        try { const r = await customerService.revealAadhaar(selectedCustomer.id); setRevealed((m) => ({ ...m, [selectedCustomer.id]: r.data?.adhar_number || "—" })); }
+                        catch (err) { notify.error(err.message || "Could not load the number."); }
+                      }} className="ml-2 text-[11px] font-semibold text-blue-600 hover:underline">Show</button>
+                    )}
                   </div>
                   <div>
                     <span className="text-slate-500 text-[9px] sm:text-[10px] block uppercase font-medium">City / State</span>

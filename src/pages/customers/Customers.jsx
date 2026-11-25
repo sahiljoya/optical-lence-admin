@@ -1,425 +1,283 @@
+// Customers (manual 9.1): every approved shop of your business. Tabs All / Direct / Distributors /
+// Sub-customers / Needs attention, each with its count from the server. Columns: Shop (city),
+// Type, Grade, Status, Outstanding (with a bar against the limit), Limit, Salesperson. Click a row
+// to open the shop. Staff without the money right never see Outstanding or Limit.
+// A frozen shop (login switched off) stays in the list with a "Login off" mark; freeze and
+// unfreeze are on the shop's own page.
 import { useState, useEffect } from "react";
-import { Search, Download, Filter, CheckCircle2, Clock, AlertCircle, ShieldAlert, UserCheck } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Search, Download, CheckCircle2, Plus, ChevronRight, Lock, Loader2 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Link } from "@tanstack/react-router";
-import { StatusPill } from "@/components/common/StatusPill";
-import { CustomerActions } from "./components/CustomerActions";
 import { customerService } from "@/services/customerService";
+import { navService } from "@/services/navService";
 import { notify } from "@/lib/notify";
 import { PRICE_GRADES, priceGradeLabel } from "@/lib/terms";
 import { hasPermission } from "@/lib/permissions";
-import "@/styles/veriwide.css";
+import { inr } from "@/lib/format";
+import { currentUser, businessLabel } from "@/lib/roles";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
-import { useConfirm } from "@/hooks/useConfirm";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
+import "@/styles/veriwide.css";
+
+const TABS = [
+  ["all", "All"],
+  ["direct", "Direct"],
+  ["dist", "Distributors"],
+  ["sub", "Sub-customers"],
+  ["attention", "Needs attention"],
+];
+
+// The five account statuses (manual 9.3).
+export const ACCOUNT_STATUS_PILL = {
+  Credit: { background: "var(--p-delivered-bg)", color: "var(--p-delivered)" },
+  Cash: { background: "var(--p-process-bg)", color: "var(--p-process)" },
+  Short: { background: "var(--p-pending-bg)", color: "var(--p-pending)" },
+  Review: { background: "#f1e8ff", color: "#7e22ce" },
+  Hold: { background: "var(--p-overdue-bg)", color: "var(--p-overdue)" },
+};
+
+function AccountStatus({ status }) {
+  const s = status || "Credit";
+  return <span className="vw-pill" style={ACCOUNT_STATUS_PILL[s] || ACCOUNT_STATUS_PILL.Credit}>{s}</span>;
+}
+
+// Outstanding against the limit: amber above 80%, red above the limit.
+function LimitBar({ out, limit }) {
+  if (!limit) return null;
+  const pct = Math.min(100, (out / limit) * 100);
+  const color = out > limit ? "var(--p-overdue)" : out > limit * 0.8 ? "var(--p-pending)" : "var(--primary, #2563eb)";
+  return (
+    <div className="ml-auto mt-1 h-1.5 w-20 rounded-full bg-slate-100 overflow-hidden" title={`${Math.round((out / limit) * 100)}% of the limit used`}>
+      <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
+    </div>
+  );
+}
+
+const shopName = (c) => c.company_name || c.name || "—";
+const place = (c) => [c.city, c.state].filter(Boolean).join(", ");
+const typeLabel = (c) => (c.kind === "sub" ? "Sub-customer" : c.kind === "distributor" ? "Distributor" : "Direct");
+const toCsvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
 export function Customers() {
-  const { confirm, confirmDialog } = useConfirm();
-  // Customer care never sees money (manual section 4).
+  const navigate = useNavigate();
   const seesMoney = hasPermission("VIEW_PRICES");
-  const [activeTab, setActiveTab] = useState("active"); // "active" | "frozen"
+  const entity = currentUser()?.entity;
+  const bothBusinesses = !entity || entity === "Shared";
+  const [tab, setTab] = useState("all");
   const [search, setSearch] = useState("");
-  const [filterTier, setFilterTier] = useState("all");
-  const [page, setPage] = useState(1);
-  // Long list: 50 rows at a time (manual 5.3); back to 50 when the tab, search or tier changes.
-  const pager = useShowMore([activeTab, search, filterTier]);
+  const [tier, setTier] = useState("all");
+  const pager = useShowMore([tab, search, tier]);
 
-  const [customers, setCustomers] = useState([]);
-  const [total, setTotal] = useState(0);
+  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [pendingCount, setPendingCount] = useState(0);
-  const [reviewCount, setReviewCount] = useState(0);
-  const [activeCount, setActiveCount] = useState(0);
-  const [frozenCount, setFrozenCount] = useState(0);
+  const [approvals, setApprovals] = useState(0);
   const [exporting, setExporting] = useState(false);
 
-  // Server-side search/pagination, scoped to the active tab (Active vs Frozen) —
-  // avoids pulling the whole customer list into the browser just to filter it client-side.
-  const fetchCustomers = async () => {
+  const params = (limit) => ({
+    tab,
+    search: search.trim() || undefined,
+    pricing_tier: tier !== "all" ? tier : undefined,
+    limit,
+  });
+
+  const load = async () => {
     if (!pager.growing) setLoading(true);
     try {
-      const res = await customerService.getCustomers({
-        approval_status: "APPROVED",
-        is_active: activeTab === "active",
-        search: search || undefined,
-        pricing_tier: filterTier !== "all" ? filterTier : undefined,
-        page: 1,
-        limit: pager.limit
-      });
-      const list = (res.data?.list || []).map(c => ({ ...c, id: c._id }));
-      setCustomers(list);
-      setTotal(res.data?.total || 0);
+      const res = await customerService.getCustomers(params(pager.limit));
+      setData(res.data || null);
     } catch (err) {
-      console.error(err);
-      setCustomers([]);
-      setTotal(0);
+      notify.error(err.message || "Could not load customers.");
     } finally {
       setLoading(false);
       pager.done();
     }
   };
 
-  const fetchTabCounts = async () => {
-    try {
-      const [activeRes, frozenRes] = await Promise.all([
-        customerService.getCustomers({ approval_status: "APPROVED", is_active: true, limit: 1 }),
-        customerService.getCustomers({ approval_status: "APPROVED", is_active: false, limit: 1 }),
-      ]);
-      setActiveCount(activeRes.data?.total || 0);
-      setFrozenCount(frozenRes.data?.total || 0);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const fetchAuxCounts = async () => {
-    try {
-      const [pndRes, revRes] = await Promise.all([
-        customerService.getPendingCustomers({}),
-        customerService.getReviewQueue()
-      ]);
-      setPendingCount(pndRes.data?.total ?? (pndRes.data?.list?.length || 0));
-      setReviewCount((revRes.data || []).length);
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   useEffect(() => {
-    fetchTabCounts();
-    fetchAuxCounts();
-  }, []);
-
-  useEffect(() => {
-    // Debounce search so every keystroke doesn't fire a request.
-    const t = setTimeout(fetchCustomers, search ? 350 : 0);
+    // Wait while the person is typing, so every key press does not ask the server.
+    const t = setTimeout(load, search ? 350 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, search, filterTier, pager.limit]);
+  }, [tab, search, tier, pager.limit]);
 
-  useEffect(() => { setPage(1); }, [activeTab, search]);
+  useEffect(() => {
+    if (!hasPermission("APPROVE_CUSTOMER")) return;
+    navService.getCounts().then((r) => setApprovals(r.data?.approvals || 0)).catch(() => {});
+  }, []);
 
-  const refreshAll = async () => {
-    await Promise.all([fetchCustomers(), fetchTabCounts()]);
-  };
-
-  const handleUnfreeze = async (customerId) => {
-    if (!(await confirm("The customer will get full login and ordering access again.", { title: "Unfreeze this account?", acceptLabel: "Unfreeze" }))) return;
-    try {
-      const res = await customerService.toggleCustomerStatus(customerId, true);
-      if (res.error === false) {
-        notify.success("Account un-frozen successfully!");
-        await refreshAll();
-      } else {
-        notify.error(res.message || "Failed to unfreeze account.");
-      }
-    } catch (err) {
-      notify.error("Error unfreezing account.");
-    }
-  };
-
-  // The pricing-tier filter is sent to the server, so it looks through every shop.
-  const filtered = customers;
-
-  const toCsvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-
-  const handleExportCsv = async () => {
+  // Export (manual 9.1): the shops of this tab, search and grade, as a CSV file that Excel opens.
+  const exportCsv = async () => {
     setExporting(true);
     try {
-      const res = await customerService.getCustomers({
-        approval_status: "APPROVED",
-        is_active: activeTab === "active",
-        search: search || undefined,
-        limit: 5000,
-      });
-
-      let list = res.data?.list || [];
-      if (filterTier !== "all") {
-        list = list.filter((c) => c.pricing_tier === filterTier);
-      }
-
-      if (list.length === 0) {
-        notify.warning("No customer records found matching the current filters.");
-        setExporting(false);
+      const res = await customerService.getCustomers(params(5000));
+      const list = res.data?.list || [];
+      if (!list.length) {
+        notify.warning("No customers to export.");
         return;
       }
-
-      const headers = [
-        "Company / Shop Name",
-        "Owner / Contact Name",
-        "Phone Number",
-        "WhatsApp Number",
-        "Landline / Alt Phone",
-        "Email Address",
-        "Full Address",
-        "City",
-        "State",
-        "Pincode",
-        "Country",
-        "GST Number",
-        "PAN Number",
-        "Aadhaar Number",
-        "Pricing Tier",
-        "Credit Limit (INR)",
-        "Used Balance (INR)",
-        "Available Balance (INR)",
-        "Account Status",
-        "Payment Term",
-        "Stock grades allowed",
-        "Payment Risk Grade",
-        "Preferred Courier",
-        "Assigned Salesperson",
-        "Salesperson Phone",
-        "Entity",
-        "Account Status (Active/Frozen)",
-        "Registration Date",
+      const head = [
+        "Shop", "Owner", "Phone", "City", "State", ...(bothBusinesses ? ["Business"] : []), "Type", "Distributor",
+        "Retailers", "Price grade", "Status", "Login", ...(seesMoney ? ["Outstanding", "Limit"] : []), "Salesperson",
+        "Email", "GSTIN",
       ];
-
-      const rows = [
-        headers,
-        ...list.map((c) => {
-          const limit = Number(c.credit_limit) || 0;
-          const used = Number(c.used_balance) || 0;
-          const available =
-            c.current_balance !== undefined && c.current_balance !== null
-              ? Number(c.current_balance) || 0
-              : limit - used;
-
-          let regDate = "";
-          if (c.createdAt) {
-            try {
-              const d = new Date(c.createdAt);
-              if (!isNaN(d.getTime())) regDate = d.toISOString().slice(0, 10);
-            } catch {
-              regDate = "";
-            }
-          }
-
-          const tierFormatted = priceGradeLabel(c.pricing_tier, "");
-
-          return [
-            c.company_name || "",
-            c.name || "",
-            c.phone || "",
-            c.whatsapp_number || "",
-            c.landline_number || "",
-            c.email || "",
-            c.address || "",
-            c.city || "",
-            c.state || "",
-            c.pincode || "",
-            c.country || "India",
-            c.gst_no || "Unregistered",
-            c.pan_number || "",
-            c.adhar_number || "",
-            tierFormatted,
-            limit,
-            used,
-            available,
-            c.account_status || "Credit",
-            (c.payment_term || "cash").replace(/_/g, " "),
-            (c.allowed_stock_grades || []).join(", ") || "All grades",
-            c.payment_grade || "Good",
-            c.preferred_courier || "—",
-            c.assigned_salesperson?.name || "Direct / Unassigned",
-            c.assigned_salesperson?.phone || "—",
-            c.entity || "—",
-            c.is_active === false ? "Frozen" : "Active",
-            regDate,
-          ];
-        }),
-      ];
-
-      const csvContent = rows.map((r) => r.map(toCsvCell).join(",")).join("\r\n");
-      const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
+      const rows = list.map((c) => [
+        shopName(c), c.name, c.phone, c.city, c.state, ...(bothBusinesses ? [c.entity] : []), typeLabel(c),
+        c.distributor?.name || "", c.kind === "distributor" ? c.retailers : "", priceGradeLabel(c.pricing_tier, ""),
+        c.account_status || "Credit", c.is_active === false ? "Off" : "On",
+        ...(seesMoney ? (c.kind === "sub" ? ["", ""] : [c.used_balance || 0, c.credit_limit || 0]) : []),
+        c.assigned_salesperson?.name || "", c.email, c.gst_no,
+      ]);
+      const csv = [head, ...rows].map((r) => r.map(toCsvCell).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" }));
       const a = document.createElement("a");
       a.href = url;
-      const tierSuffix = filterTier !== "all" ? `-${filterTier}` : "";
-      a.download = `customers-${activeTab}${tierSuffix}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `customers-${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      notify.success(`Exported ${list.length} customers to CSV.`);
+      notify.success(`Exported ${list.length} customers.`);
     } catch (err) {
-      notify.error(err.message || "Failed to export customers.");
+      notify.error(err.message || "Could not export customers.");
     } finally {
       setExporting(false);
     }
   };
 
+  const counts = data?.counts || {};
+  const list = data?.list || [];
+  const open = (c) => navigate({ to: `/customer/${c._id}` });
+
   return (
-    <>
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between mt-1 sm:mt-2 gap-2 sm:gap-3">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mt-1">
         <div>
-          <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">Customers</h1>
-          <p className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 sm:mt-1">Manage B2B retailers, pricing tiers, and credit limits.</p>
+          <h1 className="text-[22px] font-bold text-slate-900">Customers</h1>
           <BusinessScopeNote />
         </div>
-        <button
-          onClick={handleExportCsv}
-          disabled={exporting}
-          className="flex items-center justify-center gap-1.5 sm:gap-2 vw-btn-secondary h-8 sm:h-9 md:h-10 px-3 sm:px-4 text-[11px] sm:text-xs md:text-[13px] font-semibold w-full sm:w-auto disabled:opacity-60 shrink-0"
-        >
-          <Download size={13} className="sm:w-4 sm:h-4" /> {exporting ? "Exporting…" : "Export CSV"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {hasPermission("APPROVE_CUSTOMER") && (
+            <Link to="/pending-accounts" className="h-10 px-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+              <CheckCircle2 size={16} /> Approvals{approvals > 0 ? ` (${approvals})` : ""}
+            </Link>
+          )}
+          {hasPermission("CREATE_CUSTOMER") && (
+            <Link to="/customer-onboard" className="vw-btn-primary h-10 px-4 inline-flex items-center gap-1.5 text-[13px]">
+              <Plus size={16} /> Add Customer
+            </Link>
+          )}
+        </div>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-1.5 sm:gap-2 mt-2 sm:mt-4 border-b border-border overflow-x-auto whitespace-nowrap pb-px scrollbar-none">
-        <button
-          onClick={() => setActiveTab("active")}
-          className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-xs md:text-[13px] font-semibold border-b-2 transition-all flex-shrink-0 cursor-pointer ${
-            activeTab === "active"
-              ? "border-primary text-primary"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <UserCheck size={13} className="sm:w-4 sm:h-4" /> Active Customers ({activeCount})
-        </button>
-        <button
-          onClick={() => setActiveTab("frozen")}
-          className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2.5 text-[11px] sm:text-xs md:text-[13px] font-semibold border-b-2 transition-all flex-shrink-0 cursor-pointer ${
-            activeTab === "frozen"
-              ? "border-red-500 text-red-600"
-              : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
-        >
-          <ShieldAlert size={13} className="sm:w-4 sm:h-4" /> Frozen / Inactive ({frozenCount})
-        </button>
-      </div>
-
-      {/* Filters and Table Card */}
-      <div className="vw-card flex flex-col mt-2.5 sm:mt-4 overflow-hidden" style={{ padding: 0 }}>
-
-        {/* Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between p-2.5 sm:p-4 gap-2 sm:gap-4" style={{ borderBottom: "1px solid var(--divider)" }}>
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 flex-1 w-full">
-            <label className="flex items-center gap-2 w-full sm:max-w-[320px] h-8 sm:h-9 md:h-10 px-2.5 sm:px-3 bg-[var(--soft-bg)] border border-[var(--card-border)] rounded-lg shrink-0">
-              <Search size={13} className="text-slate-400 shrink-0 sm:w-4 sm:h-4" />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                className="flex-1 w-full bg-transparent outline-none text-[11px] sm:text-xs md:text-[13px] placeholder:text-slate-400"
-                placeholder="Search name, company, phone..."
-              />
-            </label>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <Filter size={13} className="text-slate-400 hidden sm:block shrink-0 sm:w-4 sm:h-4" />
-              <Select value={filterTier} onValueChange={setFilterTier}>
-                <SelectTrigger className="h-8 sm:h-9 md:h-10 w-full sm:w-[150px] rounded-lg text-[11px] sm:text-xs md:text-[13px] border-card-border bg-soft-bg">
-                  <SelectValue placeholder="Price grade" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all" className="text-xs sm:text-[13px]">All grades</SelectItem>
-                  {PRICE_GRADES.map((g) => (
-                    <SelectItem key={g.value} value={g.value} className="text-xs sm:text-[13px]">{g.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
+        <div className="flex flex-col xl:flex-row xl:items-center gap-3 p-3 sm:p-4" style={{ borderBottom: "1px solid var(--divider)" }}>
+          <div className="flex gap-1.5 flex-wrap flex-1" role="tablist">
+            {TABS.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border inline-flex items-center gap-1.5 cursor-pointer ${tab === k ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
+                {label}
+                {data && <span className={tab === k ? "text-white/80 font-medium" : "text-slate-400 font-medium"}>{counts[k] ?? 0}</span>}
+              </button>
+            ))}
           </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto justify-start sm:justify-end">
-            {reviewCount > 0 && hasPermission("APPROVE_CUSTOMER") && (
-              <Link to="/review-queue" className="flex items-center justify-center gap-1 vw-btn-secondary h-7 sm:h-8 md:h-9 px-2 sm:px-3 text-[10px] sm:text-xs md:text-[13px] font-semibold border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 transition-colors rounded-lg">
-                <AlertCircle size={12} className="shrink-0 sm:w-3.5 sm:h-3.5" /> <span className="truncate">Review ({reviewCount})</span>
-              </Link>
-            )}
-            {hasPermission("APPROVE_CUSTOMER") && (
-              <Link to="/pending-accounts" className="flex items-center justify-center gap-1 vw-btn-secondary h-7 sm:h-8 md:h-9 px-2 sm:px-3 text-[10px] sm:text-xs md:text-[13px] font-semibold border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 transition-colors rounded-lg">
-                <Clock size={12} className="shrink-0 sm:w-3.5 sm:h-3.5" /> <span className="truncate">Approvals ({pendingCount})</span>
-              </Link>
-            )}
-            {hasPermission("CREATE_CUSTOMER") && (
-              <Link to="/customer-onboard" className="vw-btn-primary h-7 sm:h-8 md:h-9 px-2.5 sm:px-3 text-[10px] sm:text-xs md:text-[13px] font-semibold col-span-2 sm:col-span-1 flex items-center justify-center gap-1 shadow-xs rounded-lg">
-                + <span className="truncate">Add Customer</span>
-              </Link>
-            )}
+          <div className="flex flex-col sm:flex-row gap-2">
+            <label className="flex items-center gap-2 h-9 px-3 sm:w-[240px] bg-[var(--soft-bg)] border border-[var(--card-border)] rounded-lg">
+              <Search size={15} className="text-slate-400 shrink-0" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search customers"
+                className="flex-1 min-w-0 bg-transparent outline-none text-[13px] placeholder:text-slate-400" placeholder="Shop, owner, city or phone" />
+            </label>
+            <Select value={tier} onValueChange={setTier}>
+              <SelectTrigger className="h-9 sm:w-[170px] rounded-lg text-[13px] border-card-border bg-soft-bg" aria-label="Price grade">
+                <SelectValue placeholder="Price grade" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="text-[13px]">All grades</SelectItem>
+                {PRICE_GRADES.map((g) => <SelectItem key={g.value} value={g.value} className="text-[13px]">{g.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <button type="button" onClick={exportCsv} disabled={exporting}
+              className="h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer">
+              {exporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Export
+            </button>
           </div>
         </div>
 
-        {/* Table Container with Smooth Horizontal Scroll */}
-        <div className="overflow-x-auto w-full">
-          <table className="w-full text-left min-w-[700px] text-[11px] sm:text-xs md:text-[13px]" style={{ borderCollapse: "collapse" }}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[820px] text-left text-[13px]" style={{ borderCollapse: "collapse" }}>
             <thead style={{ background: "var(--soft-bg)", borderBottom: "1px solid var(--divider)" }}>
-              <tr className="text-slate-500 font-semibold uppercase text-[9px] sm:text-[10px] md:text-[11px] tracking-wider">
-                <th className="py-2 sm:py-3 px-2 sm:px-4 w-11 sm:w-14 text-center">Photo</th>
-                <th className="py-2 sm:py-3 px-2 sm:px-4">Customer Info</th>
-                <th className="py-2 sm:py-3 px-2 sm:px-4">Location</th>
-                <th className="py-2 sm:py-3 px-2 sm:px-4">Price grade</th>
-                {seesMoney && <th className="py-2 sm:py-3 px-2 sm:px-4 text-right">Credit Limit</th>}
-                <th className="py-2 sm:py-3 px-2 sm:px-4 text-center">Status</th>
-                <th className="py-2 sm:py-3 px-2 sm:px-4 w-14 text-right">Action</th>
+              <tr className="text-slate-500 font-semibold uppercase text-[11px] tracking-wider">
+                <th className="py-3 px-4">Shop</th>
+                <th className="py-3 px-4">Type</th>
+                <th className="py-3 px-4">Grade</th>
+                <th className="py-3 px-4">Status</th>
+                {seesMoney && <th className="py-3 px-4 text-right">Outstanding</th>}
+                {seesMoney && <th className="py-3 px-4 text-right">Limit</th>}
+                <th className="py-3 px-4">Salesperson</th>
+                <th className="w-8" aria-hidden="true" />
               </tr>
             </thead>
             <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="py-8 sm:py-10 text-center text-slate-400 text-[11px] sm:text-xs md:text-sm">Loading customers...</td>
-                </tr>
-              ) : filtered.length > 0 ? filtered.map((c, i) => (
-                <tr key={c.id || i} style={{ borderBottom: "1px solid var(--divider)", transition: "background 0.2s" }} className="hover:bg-accent/50">
-                  <td className="py-2 sm:py-3 px-2 sm:px-4 text-center">
-                    <Link to={`/customer/${c.id || c.phone}`} className="inline-block">
-                      {c.profilePic ? (
-                        <img src={c.profilePic} alt={c.name} className="w-6 h-6 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full object-cover border border-slate-200 shadow-xs" />
+              {loading && !data ? (
+                <tr><td colSpan={8} className="py-10 text-center text-slate-400"><Loader2 size={16} className="inline animate-spin mr-2" />Loading customers…</td></tr>
+              ) : list.length === 0 ? (
+                <tr><td colSpan={8} className="py-10 text-center">
+                  <div className="text-[14px] font-semibold text-slate-700">No customers</div>
+                  <div className="text-[12px] text-slate-400">{search ? "Nothing matches your search." : "No shops in this tab."}</div>
+                </td></tr>
+              ) : list.map((c) => {
+                const out = Number(c.used_balance) || 0;
+                const limit = Number(c.credit_limit) || 0;
+                const isSub = c.kind === "sub";
+                return (
+                  <tr key={c._id} onClick={() => open(c)} className="cursor-pointer hover:bg-slate-50" style={{ borderBottom: "1px solid var(--divider)" }}>
+                    <td className="py-3 px-4">
+                      <Link to={`/customer/${c._id}`} onClick={(e) => e.stopPropagation()} className="font-semibold text-slate-800 hover:text-blue-600">{shopName(c)}</Link>
+                      <div className="text-[12px] text-slate-500">{place(c) || "—"}{bothBusinesses && c.entity ? ` · ${businessLabel(c.entity)}` : ""}</div>
+                    </td>
+                    <td className="py-3 px-4">
+                      {isSub ? (
+                        <>
+                          <div className="text-slate-700">Sub-customer</div>
+                          <div className="text-[12px] text-slate-500">under {c.distributor?.name || "—"}</div>
+                        </>
+                      ) : c.kind === "distributor" ? (
+                        <>
+                          <span className="vw-pill" style={{ background: "#dff5f3", color: "#0f766e" }}>Distributor</span>
+                          <div className="text-[12px] text-slate-500 mt-0.5">{c.retailers || 0} {c.retailers === 1 ? "retailer" : "retailers"}</div>
+                        </>
                       ) : (
-                        <div className="w-6 h-6 sm:w-8 sm:h-8 md:w-9 md:h-9 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-bold text-[9px] sm:text-[10px] md:text-xs flex items-center justify-center shadow-xs">
-                          {(c.company_name || c.name || "C")[0].toUpperCase()}
-                        </div>
+                        <span className="text-slate-700">Direct</span>
                       )}
-                    </Link>
-                  </td>
-                  <td className="py-2 sm:py-3 px-2 sm:px-4">
-                    <div className="font-semibold text-[11px] sm:text-xs md:text-[13px] text-slate-800">
-                      <Link to={`/customer/${c.id || c.phone}`} className="hover:text-primary transition-colors">{c.company_name || c.name}</Link>
-                    </div>
-                    <div className="text-[9px] sm:text-[10px] md:text-xs text-slate-500 font-mono mt-0.5">
-                      {c.name} • 📞 {c.phone}
-                    </div>
-                  </td>
-                  <td className="py-2 sm:py-3 px-2 sm:px-4 text-slate-600 text-[10px] sm:text-xs md:text-[13px]">{c.city || "-"}</td>
-                  <td className="py-2 sm:py-3 px-2 sm:px-4">
-                    <span className="inline-block px-1.5 sm:px-2 py-0.5 rounded text-[8px] sm:text-[9px] md:text-[11px] font-semibold bg-primary-tint text-primary-pressed tracking-wide">
-                      {priceGradeLabel(c.pricing_tier || "stock_a")}
-                    </span>
-                  </td>
-                  {seesMoney && <td className="py-2 sm:py-3 px-2 sm:px-4 font-bold text-slate-800 font-mono text-right text-[10px] sm:text-xs md:text-[13px]">₹{(c.credit_limit || 0).toLocaleString("en-IN")}</td>}
-                  <td className="py-2 sm:py-3 px-2 sm:px-4 text-center">
-                    <StatusPill status={c.is_active === false ? "frozen" : "active"} />
-                  </td>
-                  <td className="py-2 sm:py-3 px-2 sm:px-4 text-right overflow-visible">
-                    {activeTab === "frozen" ? (
-                      <button
-                        onClick={() => handleUnfreeze(c.id)}
-                        className="px-2 py-0.5 sm:py-1 text-[9px] sm:text-[10px] md:text-[11px] font-semibold rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
-                      >
-                        Unfreeze
-                      </button>
-                    ) : (
-                      <CustomerActions customer={c} onActionComplete={refreshAll} />
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">{priceGradeLabel(c.pricing_tier)}</td>
+                    <td className="py-3 px-4">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <AccountStatus status={c.account_status} />
+                        {c.is_active === false && (
+                          <span className="vw-pill" style={{ background: "var(--p-packed-bg)", color: "var(--p-packed)" }} title="This shop cannot sign in to the app">
+                            <Lock size={11} className="mr-1 inline" />Login off
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    {seesMoney && (
+                      <td className="py-3 px-4 text-right font-semibold text-slate-800 tabular-nums">
+                        {isSub ? "—" : inr(out)}
+                        {!isSub && <LimitBar out={out} limit={limit} />}
+                      </td>
                     )}
-                  </td>
-                </tr>
-              )) : (
-                <tr>
-                  <td colSpan={7} className="py-8 sm:py-10 text-center text-slate-400 text-[11px] sm:text-xs md:text-sm">
-                    {activeTab === "frozen" ? "No frozen customer accounts." : "No active customers found."}
-                  </td>
-                </tr>
-              )}
+                    {seesMoney && <td className="py-3 px-4 text-right text-slate-700 tabular-nums">{isSub ? "—" : inr(limit)}</td>}
+                    <td className="py-3 px-4 text-slate-700">{c.assigned_salesperson?.name || <span className="text-slate-400">—</span>}</td>
+                    <td className="py-3 pr-3 text-slate-400"><ChevronRight size={16} /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
 
-        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
-        <ShowMore shown={customers.length} total={total} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(total)} noun="customers" />
+        {data && <ShowMore shown={list.length} total={data.total} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(data.total)} noun="customers" />}
       </div>
-      {confirmDialog}
-    </>
+    </div>
   );
 }

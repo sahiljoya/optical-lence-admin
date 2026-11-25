@@ -1,4 +1,7 @@
 import { useState, useEffect } from "react";
+import { CustomerOverview, AddPayment } from "./overview/CustomerOverview";
+import { CustomerPanel, customerSees } from "./panel/CustomerPanel";
+import { currentUser } from "@/lib/roles";
 import { useParams, Link } from "@tanstack/react-router";
 import { 
   ArrowLeft, Edit, ShieldCheck, MonitorSmartphone, 
@@ -80,6 +83,10 @@ export function CustomerDetails() {
 
   // CRM Notes (visit/call log)
   const [notes, setNotes] = useState([]);
+  const [overviewKey, setOverviewKey] = useState(0); // bump to reload the overview
+  // The detail panel (manual 11): which tab is open (null = closed).
+  const [panelTab, setPanelTab] = useState(null);
+  const [showPanelPayment, setShowPanelPayment] = useState(false);
   const [loadingNotes, setLoadingNotes] = useState(true);
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [noteForm, setNoteForm] = useState({ type: "Call", note: "", next_call_date: "" });
@@ -106,7 +113,9 @@ export function CustomerDetails() {
     payment_grade: "Good",
     assigned_salesperson: "",
     preferred_courier: "",
-    account_status: "Credit"
+    premises: "",
+    blank_cheque: false,
+    monthly_target: 0
   });
   const [salespeopleList, setSalespeopleList] = useState([]);
 
@@ -124,22 +133,22 @@ export function CustomerDetails() {
   const [discountRequests, setDiscountRequests] = useState([]);
 
   // Charts & orders
-  const [orderVolume, setOrderVolume] = useState([]);
-  const [recentOrders, setRecentOrders] = useState([]);
   const [cartItems, setCartItems] = useState([]);
 
   const { confirm, confirmDialog } = useConfirm();
 
-  const fetchData = async () => {
-    setLoading(true);
+  // silent: reload after an action without the full-page loader (the panel stays open).
+  const fetchData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const [res, subRes, negRes, usersRes, limitReqRes, discountReqRes] = await Promise.all([
+      const [res, subRes, negRes, usersRes, limitReqRes, discountReqRes, cartRes] = await Promise.all([
         customerService.getCustomerById(id),
         customerService.getSubCustomers(id),
         customerService.getCustomerNegotiatedPrices(id).catch(() => ({ data: [] })),
         userService.getEmployees({ limit: 100 }).catch(() => ({ data: { list: [] } })),
         customerService.getCustomerLimitRequests(id).catch(() => ({ data: [] })),
-        customerService.getCustomerDiscountRequests(id).catch(() => ({ data: [] }))
+        customerService.getCustomerDiscountRequests(id).catch(() => ({ data: [] })),
+        customerService.getCart(id).catch(() => ({ data: [] })),
       ]);
 
       const custData = res.data;
@@ -154,20 +163,7 @@ export function CustomerDetails() {
       setLimitRequests(limitReqRes.data || []);
       setDiscountRequests(discountReqRes.data || []);
 
-      const allRes = await customerService.getCustomers({ approval_status: "APPROVED", limit: 500 });
-      setAllCustomers(
-        (allRes.data?.list || [])
-          .map(c => ({ ...c, id: c._id }))
-          .filter(c => c.id !== id && c.is_active)
-      );
-
-      const [volumeRes, ordersRes, cartRes] = await Promise.all([
-        customerService.getOrderVolume(id).catch(() => ({ data: [] })),
-        customerService.getRecentOrders(id).catch(() => ({ data: [] })),
-        customerService.getCart(id).catch(() => ({ data: [] })),
-      ]);
-      setOrderVolume(volumeRes.data || []);
-      setRecentOrders(ordersRes.data || []);
+      // Order charts and recent orders come from the overview (manual section 10).
       setCartItems(cartRes.data || []);
     } catch (err) {
       console.error(err);
@@ -176,6 +172,46 @@ export function CustomerDetails() {
       setLoading(false);
     }
   };
+
+  // Logins: add, change and remove are owner rights (manual 11).
+  const isOwnerUser = currentUser()?.role?.name === "admin";
+  const lastSeen = (sub) => {
+    const t = Math.max(0, ...(sub.logged_in_devices || []).map((d) => new Date(d.last_active || d.logged_in_at || 0).getTime()));
+    if (!t) return "never";
+    const days = Math.floor((Date.now() - t) / 86400000);
+    return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+  };
+
+  // After any change: the account data and the overview, without closing the panel.
+  const reloadAll = async () => {
+    await fetchData(true);
+    setOverviewKey((k) => k + 1);
+  };
+
+  // Mark / unmark as a distributor (Owner or Accounts, manual 11).
+  const handleToggleDistributor = async () => {
+    const on = !data.is_distributor;
+    if (!(await confirm(on ? "This shop can then have retailers under it (one level, same business)." : "It will no longer be a distributor.", { title: on ? "Mark as a distributor?" : "Unmark as a distributor?", acceptLabel: on ? "Mark" : "Unmark" }))) return;
+    try {
+      const r = await customerService.setDistributor(data._id, on);
+      notify.success(r.message || "Saved.");
+      await reloadAll();
+    } catch (err) {
+      notify.error(err.message || "Could not save.");
+    }
+  };
+
+  // Transfer a staff login: shops are searched when the window is open (not 500 loaded each time).
+  const [transferSearch, setTransferSearch] = useState("");
+  useEffect(() => {
+    if (!showTransferModal) return undefined;
+    const t = setTimeout(() => {
+      customerService.getCustomers({ tab: "all", search: transferSearch.trim() || undefined, limit: 30 })
+        .then((r) => setAllCustomers((r.data?.list || []).map((c) => ({ ...c, id: c._id })).filter((c) => c.id !== id && c.is_active !== false && !c.distributor_id)))
+        .catch(() => setAllCustomers([]));
+    }, transferSearch ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [showTransferModal, transferSearch, id]);
 
   useEffect(() => {
     fetchData();
@@ -203,7 +239,7 @@ export function CustomerDetails() {
       const res = await customerService.toggleCustomerStatus(data._id, !willFreeze);
       if (res.error === false) {
         notify.success(willFreeze ? "Customer account frozen successfully." : "Customer account unfrozen successfully.");
-        await fetchData();
+        await reloadAll();
       } else {
         notify.error(res.message || "Failed to update customer status.");
       }
@@ -226,7 +262,7 @@ export function CustomerDetails() {
     try {
       await customerService.resetDevice(id, platform);
       notify.success(`${label} device lock reset successfully. Customer can now log in from a new device.`);
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to reset device lock.");
     } finally {
@@ -251,7 +287,7 @@ export function CustomerDetails() {
     try {
       await customerService.toggleMultiDevice(id, enable);
       notify.success(`Multi-device login ${enable ? "enabled" : "disabled"} successfully.`);
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to update multi-device setting.");
     } finally {
@@ -271,7 +307,7 @@ export function CustomerDetails() {
     try {
       await customerService.resetDevice(id, null, deviceId);
       notify.success("Device revoked successfully.");
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to revoke device.");
     } finally {
@@ -341,7 +377,7 @@ export function CustomerDetails() {
         };
       });
 
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to reset device lock.");
     } finally {
@@ -380,7 +416,7 @@ export function CustomerDetails() {
         };
       });
 
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to update multi-device setting.");
     } finally {
@@ -410,7 +446,9 @@ export function CustomerDetails() {
       payment_grade: data.payment_grade || "Good",
       assigned_salesperson: data.assigned_salesperson?._id || data.assigned_salesperson || "",
       preferred_courier: data.preferred_courier || "",
-      account_status: data.account_status || "Credit"
+      premises: data.premises || "",
+      blank_cheque: !!data.blank_cheque,
+      monthly_target: data.monthly_target || 0
     });
     setShowEditModal(true);
   };
@@ -424,13 +462,16 @@ export function CustomerDetails() {
         ...editForm,
         landline_number: editForm.landline_number ? Number(editForm.landline_number) : null,
         credit_limit: Number(editForm.credit_limit) || 0,
+        monthly_target: Number(editForm.monthly_target) || 0,
         assigned_salesperson: editForm.assigned_salesperson || null
       };
+      // Status changes only through Change status, with a reason (manual 11).
+      delete payload.account_status;
       const res = await customerService.updateCustomerProfile(data._id, payload);
       if (res.error === false) {
         notify.success("Customer profile updated successfully!");
         setShowEditModal(false);
-        await fetchData();
+        await reloadAll();
       } else {
         notify.error(res.message || "Failed to update profile.");
       }
@@ -471,7 +512,7 @@ export function CustomerDetails() {
       }
       setShowSubModal(false);
       setSubForm({ id: null, name: "", phone: "", email: "", allow_cart: true, allow_order: false, show_quantity: true, allow_multi_device: false, parent_customer_id: "" });
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       console.error(err);
       notify.error(err.message || "Error saving staff account.");
@@ -503,7 +544,7 @@ export function CustomerDetails() {
     if (!ok) return;
     try {
       await customerService.updateSubCustomer(sub.id, { is_active: !sub.is_active });
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to update staff status.");
     }
@@ -523,7 +564,7 @@ export function CustomerDetails() {
       await customerService.updateSubCustomer(transferData.subId, { parent_customer_id: transferData.newParentId });
       notify.success("Staff member transferred successfully!");
       setShowTransferModal(false);
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to transfer staff.");
     } finally {
@@ -543,7 +584,7 @@ export function CustomerDetails() {
     try {
       await customerService.requestLimitIncrease(id, Number(limitForm.amount), limitForm.reason, limitForm.type);
       notify.success(`Limit ${limitForm.type === "DECREASE" ? "decrease" : "increase"} request sent for approval.`);
-      await fetchData();
+      await reloadAll();
       setShowLimitModal(false);
     } catch (err) {
       notify.error(err.message || "Failed to request limit increase.");
@@ -552,8 +593,10 @@ export function CustomerDetails() {
     }
   };
 
-  const handleOpenStatusModal = () => {
-    setNewStatus(data.account_status || "Credit");
+  const [statusReason, setStatusReason] = useState("");
+  const handleOpenStatusModal = (preset) => {
+    setNewStatus(typeof preset === "string" ? preset : data.account_status || "Credit");
+    setStatusReason("");
     setShowStatusModal(true);
   };
 
@@ -561,10 +604,11 @@ export function CustomerDetails() {
     e.preventDefault();
     setActionLoading("status");
     try {
-      await customerService.updateAccountStatus(id, newStatus);
+      if (statusReason.trim().length < 3) { notify.warning("Write why the status is changing."); setActionLoading(null); return; }
+      await customerService.updateAccountStatus(id, newStatus, statusReason.trim());
       notify.success(`Account status updated to ${newStatus}.`);
       setShowStatusModal(false);
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to update account status.");
     } finally {
@@ -585,7 +629,7 @@ export function CustomerDetails() {
       await customerService.updateCustomerGstRate(id, Number(newGstRate));
       notify.success(`Negotiated GST rate updated to ${newGstRate}%.`);
       setShowGstModal(false);
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to update GST rate.");
     } finally {
@@ -620,6 +664,7 @@ export function CustomerDetails() {
       setShowNoteModal(false);
       setNoteForm({ type: "Call", note: "", next_call_date: "" });
       await fetchNotes();
+      setOverviewKey((k) => k + 1);
     } catch (err) {
       notify.error(err.message || "Failed to add note.");
     } finally {
@@ -673,7 +718,7 @@ export function CustomerDetails() {
       });
       notify.success("Credit limit request approved.");
       setShowApproveLimitModal(false);
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to approve limit request.");
     } finally {
@@ -691,7 +736,7 @@ export function CustomerDetails() {
     try {
       await customerService.actionLimitIncrease({ requestId: req._id, action: "REJECTED" });
       notify.success("Credit limit request rejected.");
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to reject limit request.");
     }
@@ -708,7 +753,7 @@ export function CustomerDetails() {
       const res = await customerService.actionDiscountRequest({ requestId: req._id, action: "APPROVE" });
       if (res.error === false) {
         notify.success("Discount request approved. Special negotiated price is now active.");
-        await fetchData();
+        await reloadAll();
       } else {
         notify.error(res.message || "Failed to approve discount request.");
       }
@@ -727,7 +772,7 @@ export function CustomerDetails() {
     try {
       await customerService.actionDiscountRequest({ requestId: req._id, action: "REJECT" });
       notify.success("Discount request rejected.");
-      await fetchData();
+      await reloadAll();
     } catch (err) {
       notify.error(err.message || "Failed to reject discount request.");
     }
@@ -744,170 +789,40 @@ export function CustomerDetails() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* 1. Header Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <Link to="/customers" className="p-2 border border-border rounded-xl bg-white hover:bg-slate-50 transition-colors shadow-sm shrink-0">
-            <ArrowLeft size={18} className="text-slate-600" />
-          </Link>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">{data.company_name || data.name}</h1>
-            <p className="text-[12px] sm:text-[13px] text-muted-foreground mt-0.5">Customer Profile & Account Governance</p>
-          </div>
-        </div>
+      {/* Manual section 10: the customer page overview. */}
+      <div className="text-[12px] text-slate-400 -mb-2"><Link to="/customers" className="hover:text-blue-600">Customers</Link> › {data.company_name || data.name}</div>
+      <CustomerOverview
+        id={id}
+        reloadKey={overviewKey}
+        onCall={() => { setNoteForm({ type: "Call", note: "", next_call_date: "" }); setShowNoteModal(true); }}
+        onEdit={() => setPanelTab("overview")}
+        onPrices={() => setPanelTab("prices")}
+        onOpenPanel={setPanelTab}
+        onNotesChanged={fetchNotes}
+      />
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          {hasPermission("EDIT_CUSTOMER") && (
-            <button 
-              onClick={handleOpenEditModal} 
-              className="vw-btn-secondary h-9 px-3.5 sm:px-4 text-[13px] flex-1 sm:flex-none justify-center flex items-center gap-2 bg-white shadow-sm border border-slate-200 hover:bg-slate-50"
-            >
-              <Edit size={14}/> Edit Profile
-            </button>
-          )}
-
-          {/* Freeze / Unfreeze Action Button */}
-          {hasPermission("DELETE_CUSTOMER") && (
-            data.is_active ? (
-              <button 
-                onClick={handleFreezeToggle} 
-                disabled={actionLoading === "freeze"}
-                className="vw-btn-secondary h-9 px-3.5 sm:px-4 text-[13px] text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 flex-1 sm:flex-none justify-center flex items-center gap-2 shadow-sm transition-colors"
-              >
-                {actionLoading === "freeze" ? <Loader2 size={14} className="animate-spin" /> : <ShieldAlert size={14}/>} Freeze Account
-              </button>
-            ) : (
-              <button 
-                onClick={handleFreezeToggle} 
-                disabled={actionLoading === "freeze"}
-                className="vw-btn-secondary h-9 px-3.5 sm:px-4 text-[13px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 flex-1 sm:flex-none justify-center flex items-center gap-2 shadow-sm transition-colors"
-              >
-                {actionLoading === "freeze" ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14}/>} Unfreeze Account
-              </button>
-            )
-          )}
-        </div>
-      </div>
-
-      {/* 2. Hero Identity Banner */}
-      <div className="bg-white rounded-2xl p-4 sm:p-6 border border-border shadow-sm relative overflow-hidden flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5 sm:gap-6">
-        {/* Left Side: Avatar & Core ID */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 sm:gap-5 z-10 w-full lg:w-auto">
-          {data.profilePic ? (
-            <img 
-              src={data.profilePic} 
-              alt={data.name} 
-              className="w-16 h-16 rounded-2xl object-cover shadow-md border border-slate-200 shrink-0" 
-            />
-          ) : (
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white text-2xl font-bold shadow-md shadow-blue-500/20 shrink-0">
-              {(data.company_name || data.name || "C")[0].toUpperCase()}
-            </div>
-          )}
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-1.5">
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight break-words">{data.company_name || data.name}</h2>
-              <StatusPill status={data.approval_status === "APPROVED" ? (data.is_active ? "active" : "frozen") : "pending_approval"} />
-              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                {data.entity}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] sm:text-[13px] font-medium text-slate-500">
-              <span className="flex items-center gap-1.5"><Building size={14}/> {data.name} (Contact)</span>
-              <span className="hidden sm:inline-block w-1 h-1 rounded-full bg-slate-300"></span>
-              <span className="flex items-center gap-1.5">
-                <Clock size={14}/> Joined {data.createdAt ? new Date(data.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
-              </span>
-            </div>
-          </div>
-        </div>
-        
-        {/* Right Side: Quick Contact & Limit */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 sm:gap-6 z-10 bg-slate-50 p-4 rounded-xl border border-slate-100 w-full lg:w-auto justify-between">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center gap-2 text-[13px] text-slate-700">
-              <Phone size={14} className="text-slate-400 shrink-0"/> {data.phone}
-            </div>
-            {data.whatsapp_number && (
-              <a 
-                href={`https://wa.me/${data.whatsapp_number.replace(/\D/g, "")}`} 
-                target="_blank" 
-                rel="noreferrer" 
-                className="flex items-center gap-2 text-[12px] text-emerald-600 hover:underline font-medium break-all"
-              >
-                <MessageSquare size={13} className="shrink-0"/> WhatsApp: {data.whatsapp_number}
-              </a>
-            )}
-            <div className="flex items-center gap-2 text-[13px] text-slate-600 break-all">
-              <Mail size={14} className="text-slate-400 shrink-0"/> {data.email || "No Email Provided"}
-            </div>
-          </div>
-          <div className="h-px sm:h-10 w-full sm:w-px bg-slate-200"></div>
-          <div className="flex flex-col">
-            {seesMoney && <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-0.5">Credit Limit</span>}
-            {seesMoney && <span className="text-lg font-bold text-slate-800">₹{data.credit_limit?.toLocaleString() || "0"}</span>}
-            <span className="text-[11px] text-slate-500 mt-0.5">Price grade: <strong className="text-blue-600 font-semibold">{priceGradeLabel(data.pricing_tier)}</strong></span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* LEFT COLUMN: Deep Details (Span 4) */}
-        <div className="lg:col-span-4 space-y-6">
-          
-          {/* Business & Location Card */}
-          <div className="bg-white rounded-xl border border-border shadow-sm p-5">
-            <h3 className="text-[12px] font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
-              <MapPin size={14}/> Location & KYC
-            </h3>
-            
-            <div className="space-y-4 text-[13px]">
-              <div className="pb-3 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                  <span className="text-slate-500 flex items-center gap-1.5 text-[11px] uppercase mb-0.5">
-                    Assigned Salesperson
-                    <span className="normal-case text-[9px] font-bold px-1.5 py-0.5 rounded-sm bg-slate-100 text-slate-500 border border-slate-200">Staff Entered</span>
-                  </span>
-                  <span className="font-semibold text-slate-800">
-                    {data.assigned_salesperson?.name || "Direct / Self-Registered"}
-                  </span>
-                </div>
-                {data.assigned_salesperson?.phone && (
-                  <span className="text-[12px] text-blue-600 font-medium">📞 {data.assigned_salesperson.phone}</span>
-                )}
-              </div>
-              <div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Submitted by Customer</div>
-              <div>
-                <span className="text-slate-500 block text-[11px] uppercase mb-1">Owner / Contact Name</span>
-                <span className="font-semibold text-slate-800">{data.name}</span>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[11px] uppercase mb-1">Full Address</span>
-                <span className="font-medium text-slate-700 leading-relaxed block">
-                  {data.address || "Address not provided."}<br/>
-                  {data.city ? `${data.city}, ` : ""}{data.state || "India"} - {data.pincode || ""}
-                </span>
-              </div>
-              <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">GST Number</span>
-                  <span className="font-semibold text-slate-800 break-all">{data.gst_no || "Unregistered"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">PAN Number</span>
-                  <span className="font-semibold text-slate-800 break-all">{data.pan_number || "N/A"}</span>
-                </div>
-              </div>
-              {data.preferred_courier && (
-                <div className="pt-3 border-t border-slate-100">
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Preferred Courier</span>
-                  <span className="font-semibold text-slate-800">{data.preferred_courier}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
+      {/* Manual section 11: the detail panel, opened from the customer page. Older blocks keep
+          working inside their tab. */}
+      {panelTab && (
+        <CustomerPanel
+          c={data}
+          tab={panelTab}
+          setTab={setPanelTab}
+          onClose={() => setPanelTab(null)}
+          salespeople={salespeopleList}
+          notes={notes}
+          actions={{
+            onEdit: handleOpenEditModal,
+            onGst: handleOpenGstModal,
+            onDistributor: handleToggleDistributor,
+            onRequestLimit: handleOpenLimitModal,
+            onStatus: handleOpenStatusModal,
+            onPayment: () => setShowPanelPayment(true),
+            onLogCall: () => { setNoteForm({ type: "Call", note: "", next_call_date: "" }); setShowNoteModal(true); },
+            onReload: reloadAll,
+          }}
+          slots={{
+            kyc: (<>
           {/* KYC Documents & Photos Card */}
           <div className="bg-white rounded-xl border border-border shadow-sm p-4 sm:p-5">
             <h3 className="text-[12px] font-bold text-slate-400 uppercase tracking-wider mb-4 flex items-center gap-2">
@@ -956,75 +871,8 @@ export function CustomerDetails() {
             </div>
           </div>
 
-          {/* Account Preferences Card */}
-          <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden">
-            <div className="p-5 border-b border-slate-100 bg-slate-50/50">
-              <h3 className="text-[12px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                <CreditCard size={14}/> Account Settings
-              </h3>
-            </div>
-            <div className="p-5 space-y-5 text-[13px]">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Account Status</span>
-                  <span className={`font-bold px-2.5 py-1 border rounded-md uppercase text-[11px] tracking-wide ${ACCOUNT_STATUS_STYLES[data.account_status] || "bg-slate-50 text-slate-700 border-slate-200"}`}>
-                    {data.account_status || "N/A"}
-                  </span>
-                </div>
-                {hasPermission("APPROVE_CUSTOMER") && (
-                  <button onClick={handleOpenStatusModal} className="text-[12px] font-semibold text-blue-600 hover:underline">Change</button>
-                )}
-              </div>
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-                <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Price grade</span>
-                  <span className="font-bold text-blue-700 px-2.5 py-1 bg-blue-50 border border-blue-100 rounded-md text-[11px] tracking-wide">
-                    {priceGradeLabel(data.pricing_tier)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Payment Term</span>
-                  <span className="font-semibold text-slate-800 capitalize">{data.payment_term}</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-                <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Stock grades allowed</span>
-                  <span className="font-bold text-slate-700 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-md text-[11px] tracking-wide">
-                    {allowedGradesText(data.allowed_stock_grades)}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Payment Grading</span>
-                  <span className={`font-bold px-2.5 py-1 border rounded-md uppercase text-[11px] tracking-wide ${
-                    data.payment_grade === "Defaulter" ? "bg-rose-50 text-rose-700 border-rose-200" :
-                    data.payment_grade === "Risky" ? "bg-amber-50 text-amber-700 border-amber-200" :
-                    data.payment_grade === "Slow" ? "bg-yellow-50 text-yellow-700 border-yellow-200" :
-                    "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  }`}>
-                    {data.payment_grade || "Good"}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-                <div>
-                  <span className="text-slate-500 block text-[11px] uppercase mb-1">Negotiated GST Rate</span>
-                  <span className="font-semibold text-slate-800">{data.negotiated_gst_rate != null ? `${data.negotiated_gst_rate}%` : "Standard"}</span>
-                </div>
-                {hasPermission("EDIT_CUSTOMER") && (
-                  <button onClick={handleOpenGstModal} className="text-[12px] font-semibold text-blue-600 hover:underline">Change</button>
-                )}
-              </div>
-              <div className="pt-4 border-t border-slate-100">
-                {hasPermission("REQUEST_CREDIT_LIMIT") && (
-                  <button onClick={handleOpenLimitModal} className="w-full h-9 flex items-center justify-center gap-2 text-[13px] font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors">
-                    <TrendingUp size={14}/> Request Limit Change
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
+            </>),
+            devices: (<>
           {/* Device Security Card */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
@@ -1252,79 +1100,8 @@ export function CustomerDetails() {
             </div>
           </div>
 
-        </div>
-
-        {/* RIGHT COLUMN: Interactive Data (Span 8) */}
-        <div className="lg:col-span-8 space-y-6">
-          
-          {/* Charts Row (money: not for staff who never see it) */}
-          {seesMoney && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-white rounded-xl border border-border shadow-sm p-5 h-72 flex flex-col">
-              <h3 className="text-[13px] font-bold text-slate-800 mb-4">Order Volume (6 Months)</h3>
-              <div className="flex-1 min-h-0 -ml-4">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={orderVolume} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                    <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 11, fill: "#64748b"}} dy={10} />
-                    <YAxis axisLine={false} tickLine={false} tick={{fontSize: 11, fill: "#64748b"}} dx={-10} />
-                    <Tooltip contentStyle={{fontSize: 12, borderRadius: 8, border: "1px solid #e2e8f0", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)"}} />
-                    <Area type="monotone" dataKey="total" stroke="#3b82f6" strokeWidth={3} fillOpacity={1} fill="url(#colorTotal)" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-            
-            <div className="bg-white rounded-xl border border-border shadow-sm p-5 h-72 flex flex-col">
-              <h3 className="text-[13px] font-bold text-slate-800 mb-4">Credit Limit Usage</h3>
-              <div className="flex-1 flex flex-col justify-center">
-                {(() => {
-                  const limit = data.credit_limit || 0;
-                  const used = data.used_balance || 0;
-                  const available = limit - used;
-                  const percent = limit > 0 ? (used / limit) * 100 : 0;
-                  
-                  return (
-                    <div className="space-y-6">
-                      <div className="flex items-end justify-between">
-                        <div>
-                          <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Used Credit</p>
-                          <p className="text-2xl font-bold text-slate-800">₹{used.toLocaleString()}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">Total Limit</p>
-                          <p className="text-lg font-bold text-slate-800">₹{limit.toLocaleString()}</p>
-                        </div>
-                      </div>
-                      
-                      <div className="relative h-3 w-full bg-slate-100 rounded-full overflow-hidden">
-                        <div 
-                          className={`absolute top-0 left-0 h-full rounded-full transition-all duration-1000 ${percent > 85 ? 'bg-rose-500' : percent > 60 ? 'bg-amber-500' : 'bg-emerald-500'}`} 
-                          style={{ width: `${percent}%` }}
-                        ></div>
-                      </div>
-                      
-                      <div className="flex items-center justify-between text-[12px]">
-                        <span className="font-medium text-slate-600">Available: <span className="font-bold text-emerald-600">₹{available.toLocaleString()}</span></span>
-                        <span className="font-bold text-slate-400">{percent.toFixed(1)}% Used</span>
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            </div>
-          </div>
-          )}
-
-          {/* Active Cart & Recent Orders Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            
+            </>),
+            cart: (<>
             {/* Active Cart */}
             <div className="bg-white rounded-xl border border-border shadow-sm flex flex-col h-[340px]">
               <div className="p-4 sm:p-5 border-b border-border bg-slate-50/50 flex items-center justify-between shrink-0">
@@ -1361,40 +1138,10 @@ export function CustomerDetails() {
                 )}
               </div>
             </div>
-
-            {/* Recent Orders */}
-            <div className="bg-white rounded-xl border border-border shadow-sm flex flex-col h-[340px]">
-              <div className="p-4 sm:p-5 border-b border-border bg-slate-50/50 flex items-center justify-between shrink-0">
-                <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                  <Package size={16} className="text-emerald-500"/> Recent Orders
-                </h3>
-                <Link to="/orders" className="text-[12px] text-blue-600 hover:underline font-semibold">View All</Link>
-              </div>
-              <div className="divide-y divide-slate-100 flex-1 overflow-y-auto custom-scrollbar">
-                {recentOrders.length > 0 ? recentOrders.slice(0,10).map(ord => (
-                  <div key={ord._id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
-                    <div>
-                      <div className="font-bold text-[13px] text-blue-600 cursor-pointer hover:underline">{ord.order_number}</div>
-                      <div className="text-[11px] text-slate-500 mt-1">{new Date(ord.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })} • <span className="font-medium text-slate-700">{ord.items?.length || 0} items</span></div>
-                    </div>
-                    <div className="text-right">
-                      {seesMoney && <div className="font-bold text-[13px] text-slate-900">₹{ord.total_amount?.toLocaleString()}</div>}
-                      <div className="text-[11px] text-emerald-600 font-semibold mt-1 bg-emerald-50 px-1.5 py-0.5 rounded-sm inline-block">{ord.status}</div>
-                    </div>
-                  </div>
-                )) : (
-                  <div className="text-center py-8 text-slate-500 text-[13px]">No recent orders.</div>
-                )}
-              </div>
-            </div>
-
-          </div>
-
-          {/* Prices, credit limit and discount requests: money, not for staff who never see it */}
-          {seesMoney && (
-          <>
+            </>),
+            prices: seesMoney ? (<>
           {/* Section: Special Negotiated Pricing (Floor-Protected Sub-List) */}
-          <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
+          <div id="customer-prices" className="scroll-mt-24 bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
             <div className="p-5 border-b border-border bg-slate-50/50">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -1465,6 +1212,8 @@ export function CustomerDetails() {
             </div>
           </div>
 
+            </>) : null,
+            limitHistory: seesMoney ? (<>
           {/* Section: Credit Limit Request History */}
           <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
             <div className="p-5 border-b border-border bg-slate-50/50">
@@ -1527,6 +1276,8 @@ export function CustomerDetails() {
             </div>
           </div>
 
+            </>) : null,
+            discounts: seesMoney ? (<>
           {/* Section: Discount Request History */}
           <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
             <div className="p-5 border-b border-border bg-slate-50/50">
@@ -1626,27 +1377,26 @@ export function CustomerDetails() {
               </table>
             </div>
           </div>
-          </>
-          )}
-
+            </>) : null,
+            logins: (<>
           {/* Sub Customers Table (Staff) */}
           <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-5 border-b border-border bg-slate-50/50">
               <div>
                 <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                  <ShieldCheck size={16} className="text-indigo-600"/> Staff & Sub-Customers (OTP Login)
+                  <ShieldCheck size={16} className="text-indigo-600"/> Logins
                 </h3>
-                <p className="text-[12px] text-slate-500 mt-0.5">Manage access and ordering permissions for shop employees.</p>
+                <p className="text-[12px] text-slate-500 mt-0.5">Each mobile number that can sign in, with its own switches. A login never has more than its shop. Add, change or remove: owners only.</p>
               </div>
-              <button 
+              {isOwnerUser && <button 
                 onClick={() => {
                   setSubForm({ id: null, name: "", phone: "", email: "", allow_cart: true, allow_order: false, show_quantity: true, parent_customer_id: "" });
                   setShowSubModal(true);
                 }} 
                 className="vw-btn-primary h-9 px-4 text-[13px] flex items-center justify-center gap-2 shadow-sm w-full sm:w-auto"
               >
-                <Plus size={16}/> Add Staff
-              </button>
+                <Plus size={16}/> Add login
+              </button>}
             </div>
             <div className="overflow-x-auto overflow-y-auto max-h-[260px] w-full custom-scrollbar">
               <table className="w-full text-left text-[13px] min-w-[620px]">
@@ -1664,13 +1414,22 @@ export function CustomerDetails() {
                     <tr key={sub.id} className="hover:bg-slate-50/50 transition-colors">
                       <td className="py-3 px-5">
                         <div className="font-semibold text-slate-800">{sub.name}</div>
+                        <div className="text-[11px] text-slate-400">Last seen {lastSeen(sub)}</div>
                       </td>
                       <td className="py-3 px-5 text-slate-600">{sub.phone}</td>
                       <td className="py-3 px-5">
                         <div className="flex flex-wrap gap-2">
-                          {sub.subcustomer_permissions?.allow_cart ? <span className="px-2 py-1 bg-emerald-50 text-emerald-700 rounded-md text-[10px] font-semibold border border-emerald-100">Cart: Yes</span> : <span className="px-2 py-1 bg-rose-50 text-rose-700 rounded-md text-[10px] font-semibold border border-rose-100">Cart: No</span>}
-                          {sub.subcustomer_permissions?.allow_order ? <span className="px-2 py-1 bg-emerald-50 text-emerald-700 rounded-md text-[10px] font-semibold border border-emerald-100">Order: Yes</span> : <span className="px-2 py-1 bg-rose-50 text-rose-700 rounded-md text-[10px] font-semibold border border-rose-100">Order: No</span>}
-                          {sub.subcustomer_permissions?.show_quantity ? <span className="px-2 py-1 bg-emerald-50 text-emerald-700 rounded-md text-[10px] font-semibold border border-emerald-100">Stock: Yes</span> : <span className="px-2 py-1 bg-rose-50 text-rose-700 rounded-md text-[10px] font-semibold border border-rose-100">Stock: No</span>}
+                          {/* What the login can really do: its own switch and the shop's together (manual 11). */}
+                          {[
+                            ["Prices", sub.subcustomer_permissions?.hide_price !== true, "prices"],
+                            ["Stock", sub.subcustomer_permissions?.show_quantity !== false, "availability"],
+                            ["Cart", sub.subcustomer_permissions?.allow_cart !== false, "cart"],
+                            ["Order", sub.subcustomer_permissions?.allow_order !== false, "order"],
+                          ].map(([label, own, key]) => {
+                            const shopOff = data.switches?.[key] === false;
+                            const on = own && !shopOff;
+                            return <span key={label} className={`px-2 py-1 rounded-md text-[10px] font-semibold border ${on ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>{label}: {on ? "Yes" : shopOff && own ? "No (shop off)" : "No"}</span>;
+                          })}
                           {sub.subcustomer_permissions?.allow_multi_device ? <span className="px-2 py-1 bg-purple-50 text-purple-700 rounded-md text-[10px] font-semibold border border-purple-100">Multi-Device: Yes</span> : null}
                         </div>
                       </td>
@@ -1683,6 +1442,7 @@ export function CustomerDetails() {
                               <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-amber-500 rounded-full" />
                             )}
                           </button>
+                          {isOwnerUser && <>
                           <button onClick={() => {
                             setTransferData({ subId: sub.id, newParentId: "" });
                             setShowTransferModal(true);
@@ -1695,6 +1455,7 @@ export function CustomerDetails() {
                           <button onClick={() => handleToggleSubStatus(sub)} className={`p-1.5 rounded transition-colors ${sub.is_active ? "text-amber-600 hover:bg-amber-50" : "text-emerald-600 hover:bg-emerald-50"}`} title={sub.is_active ? "Deactivate" : "Activate"}>
                             {sub.is_active ? <PowerOff size={16} /> : <Power size={16} />}
                           </button>
+                          </>}
                         </div>
                       </td>
                     </tr>
@@ -1706,37 +1467,13 @@ export function CustomerDetails() {
             </div>
           </div>
 
-          {/* CRM Visit & Call Notes */}
-          <div className="bg-white rounded-xl border border-border shadow-sm flex flex-col">
-            <div className="p-5 border-b border-border bg-slate-50/50 flex items-center justify-between">
-              <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2"><History size={16} className="text-purple-500"/> Visit & Call Notes</h3>
-              <button onClick={() => setShowNoteModal(true)} className="text-[12px] text-blue-600 hover:underline font-semibold flex items-center gap-1"><Plus size={14}/> Add Note</button>
-            </div>
-            <div className="divide-y divide-slate-100 max-h-[260px] overflow-y-auto custom-scrollbar">
-              {loadingNotes ? (
-                <div className="text-center py-8 text-slate-500 text-[13px]">Loading notes...</div>
-              ) : notes.length > 0 ? notes.map(n => (
-                <div key={n._id} className="p-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-sm bg-purple-50 text-purple-700 border border-purple-200">{n.type}</span>
-                      <span className="text-[12px] font-semibold text-slate-700">{n.staff_id?.name || "Staff"}</span>
-                    </div>
-                    <span className="text-[11px] text-slate-400">{new Date(n.createdAt ? Number(n.createdAt) : Date.now()).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
-                  </div>
-                  <p className="text-[13px] text-slate-700 mt-1.5">{n.note}</p>
-                  {n.next_call_date && (
-                    <div className="text-[11px] text-amber-700 font-medium mt-1.5">Next call: {new Date(n.next_call_date).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
-                  )}
-                </div>
-              )) : (
-                <div className="text-center py-8 text-slate-500 text-[13px]">No visit or call notes logged yet.</div>
-              )}
-            </div>
-          </div>
-
-        </div>
-      </div>
+            </>),
+          }}
+        />
+      )}
+      {showPanelPayment && (
+        <AddPayment customer={{ _id: data._id, name: data.company_name || data.name }} outstanding={data.used_balance || 0} onClose={() => setShowPanelPayment(false)} onDone={() => { setShowPanelPayment(false); reloadAll(); }} />
+      )}
 
       {/* Edit Profile Modal (Accounts & Sales Teams) */}
       {showEditModal && (
@@ -1798,6 +1535,31 @@ export function CustomerDetails() {
                       <input value={editForm.pincode} onChange={e => setEditForm({...editForm, pincode: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-slate-50/50 focus:bg-white focus:outline-none focus:border-blue-500" />
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Manual 11: premises (from the shop), blank cheque and monthly target (set by Vishal) */}
+              <div className="pt-4 border-t border-slate-100">
+                <h4 className="text-[12px] font-bold text-slate-400 uppercase tracking-wider mb-3">Shop premises, cheque and target</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="block">
+                    <span className="block text-[12px] font-semibold text-slate-600 mb-1">Shop premises</span>
+                    <select value={editForm.premises} onChange={e => setEditForm({ ...editForm, premises: e.target.value })} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-white">
+                      <option value="">Not known</option>
+                      <option value="own">Own</option>
+                      <option value="rented">Rented</option>
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2 mt-5 text-[13px] text-slate-700 cursor-pointer">
+                    <input type="checkbox" checked={!!editForm.blank_cheque} onChange={e => setEditForm({ ...editForm, blank_cheque: e.target.checked })} />
+                    Blank cheque on file
+                  </label>
+                  {seesMoney && (
+                    <label className="block">
+                      <span className="block text-[12px] font-semibold text-slate-600 mb-1">Monthly target (₹)</span>
+                      <input inputMode="numeric" value={editForm.monthly_target || ""} onChange={e => setEditForm({ ...editForm, monthly_target: e.target.value.replace(/\D/g, "") })} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-white" />
+                    </label>
+                  )}
                 </div>
               </div>
 
@@ -1978,10 +1740,12 @@ export function CustomerDetails() {
               </p>
               <div>
                 <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">Select New Target Shop <span className="text-red-500">*</span></label>
+                {/* Shops are searched on the server (not all loaded at once), in your business only. */}
+                <input value={transferSearch} onChange={e => setTransferSearch(e.target.value)} placeholder="Find the shop by name, city or phone" className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] mb-2 focus:outline-none focus:border-indigo-500" />
                 <select required value={transferData.newParentId} onChange={e=>setTransferData({...transferData, newParentId: e.target.value})} className="w-full border border-slate-200 px-3 py-2.5 rounded-lg text-[13px] focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-shadow bg-white cursor-pointer">
                   <option value="" disabled>-- Select a Shop to Transfer to --</option>
                   {allCustomers.map(c => (
-                    <option key={c.id} value={c.id}>{c.company_name || c.name} ({c.id})</option>
+                    <option key={c.id} value={c.id}>{c.company_name || c.name}{c.city ? ` · ${c.city}` : ""}{c.customer_code ? ` · ${c.customer_code}` : ""}</option>
                   ))}
                 </select>
               </div>
@@ -2044,7 +1808,7 @@ export function CustomerDetails() {
                 <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">New Status <span className="text-red-500">*</span></label>
                 <select value={newStatus} onChange={e => setNewStatus(e.target.value)} className="w-full border border-slate-200 px-3 py-2.5 rounded-lg text-[13px] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-shadow bg-white">
                   <option value="Hold">Hold — do not take any orders</option>
-                  <option value="Short">Short — only high-value items</option>
+                  <option value="Short">Short — only the first stock grade</option>
                   <option value="Cash">Cash — pay first, then goods</option>
                   <option value="Credit">Credit — normal, up to limit</option>
                   <option value="Review">Review — staff decides manually</option>
@@ -2052,6 +1816,12 @@ export function CustomerDetails() {
                 {newStatus === "Cash" && (
                   <p className="text-[11px] text-amber-600 mt-1.5">Switching to Cash will reset this customer's Payment Term to "Cash" and Credit Limit to ₹0.</p>
                 )}
+                <p className="text-[12px] text-slate-500 mt-1.5">Customer sees: {customerSees(newStatus)}</p>
+              </div>
+              <div>
+                <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">Why <span className="text-red-500">*</span></label>
+                <textarea rows={3} maxLength={300} value={statusReason} onChange={e => setStatusReason(e.target.value)} placeholder="e.g. Cheque bounced twice this month" className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] focus:outline-none focus:border-blue-500" />
+                <p className="text-[11px] text-slate-400 mt-1">Kept inside Vishal and written to the activity log. The shop never sees it.</p>
               </div>
               <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2 mt-2">
                 <button type="button" onClick={() => setShowStatusModal(false)} className="w-full sm:w-auto h-9 px-4 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors">Cancel</button>

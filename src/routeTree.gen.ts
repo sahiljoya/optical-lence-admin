@@ -14,6 +14,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AdminIndexRouteImport } from './routes/_admin.index'
 import { Route as AdminAgingStockRouteImport } from './routes/_admin.aging-stock'
 import { Route as AdminBillingRouteImport } from './routes/_admin.billing'
+import { Route as AdminCalendarRouteImport } from './routes/_admin.calendar'
 import { Route as AdminCourierReconciliationRouteImport } from './routes/_admin.courier-reconciliation'
 import { Route as AdminCustomerOnboardRouteImport } from './routes/_admin.customer-onboard'
 import { Route as AdminCustomersRouteImport } from './routes/_admin.customers'
@@ -74,6 +75,11 @@ const AdminAgingStockRoute = AdminAgingStockRouteImport.update({
 const AdminBillingRoute = AdminBillingRouteImport.update({
   id: '/billing',
   path: '/billing',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCalendarRoute = AdminCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminCourierReconciliationRoute =
@@ -276,6 +282,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/aging-stock': typeof AdminAgingStockRoute
   '/billing': typeof AdminBillingRoute
+  '/calendar': typeof AdminCalendarRoute
   '/courier-reconciliation': typeof AdminCourierReconciliationRoute
   '/customer-onboard': typeof AdminCustomerOnboardRoute
   '/customers': typeof AdminCustomersRoute
@@ -318,6 +325,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/aging-stock': typeof AdminAgingStockRoute
   '/billing': typeof AdminBillingRoute
+  '/calendar': typeof AdminCalendarRoute
   '/courier-reconciliation': typeof AdminCourierReconciliationRoute
   '/customer-onboard': typeof AdminCustomerOnboardRoute
   '/customers': typeof AdminCustomersRoute
@@ -363,6 +371,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_admin/aging-stock': typeof AdminAgingStockRoute
   '/_admin/billing': typeof AdminBillingRoute
+  '/_admin/calendar': typeof AdminCalendarRoute
   '/_admin/courier-reconciliation': typeof AdminCourierReconciliationRoute
   '/_admin/customer-onboard': typeof AdminCustomerOnboardRoute
   '/_admin/customers': typeof AdminCustomersRoute
@@ -409,6 +418,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/aging-stock'
     | '/billing'
+    | '/calendar'
     | '/courier-reconciliation'
     | '/customer-onboard'
     | '/customers'
@@ -451,6 +461,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/aging-stock'
     | '/billing'
+    | '/calendar'
     | '/courier-reconciliation'
     | '/customer-onboard'
     | '/customers'
@@ -495,6 +506,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_admin/aging-stock'
     | '/_admin/billing'
+    | '/_admin/calendar'
     | '/_admin/courier-reconciliation'
     | '/_admin/customer-onboard'
     | '/_admin/customers'
@@ -575,6 +587,13 @@ declare module '@tanstack/react-router' {
       path: '/billing'
       fullPath: '/billing'
       preLoaderRoute: typeof AdminBillingRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/calendar': {
+      id: '/_admin/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof AdminCalendarRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/courier-reconciliation': {
@@ -842,6 +861,7 @@ declare module '@tanstack/react-router' {
 interface AdminRouteChildren {
   AdminAgingStockRoute: typeof AdminAgingStockRoute
   AdminBillingRoute: typeof AdminBillingRoute
+  AdminCalendarRoute: typeof AdminCalendarRoute
   AdminCourierReconciliationRoute: typeof AdminCourierReconciliationRoute
   AdminCustomerOnboardRoute: typeof AdminCustomerOnboardRoute
   AdminCustomersRoute: typeof AdminCustomersRoute
@@ -885,6 +905,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAgingStockRoute: AdminAgingStockRoute,
   AdminBillingRoute: AdminBillingRoute,
+  AdminCalendarRoute: AdminCalendarRoute,
   AdminCourierReconciliationRoute: AdminCourierReconciliationRoute,
   AdminCustomerOnboardRoute: AdminCustomerOnboardRoute,
   AdminCustomersRoute: AdminCustomersRoute,

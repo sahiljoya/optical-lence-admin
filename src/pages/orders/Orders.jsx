@@ -4,7 +4,7 @@ import {
   AlertTriangle, Clock, RefreshCw, Zap, CheckCircle2, Truck, 
   Layers, Boxes, Eye, X
 } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { OrderActions } from "./components/OrderActions";
 import { orderApi } from "@/services/orderApi";
@@ -68,8 +68,10 @@ export function Orders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  // ?q= fills the search (the customer page's "All orders" opens the shop's orders).
+  const routeQ = useSearch({ strict: false })?.q;
+  const [search, setSearch] = useState(routeQ ? String(routeQ) : "");
+  const [debouncedSearch, setDebouncedSearch] = useState(routeQ ? String(routeQ) : "");
   const [activeTab, setActiveTab] = useState("all");
   const [filterDate, setFilterDate] = useState("all_time");
   const [urgentOnly, setUrgentOnly] = useState(false);

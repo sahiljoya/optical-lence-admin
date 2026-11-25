@@ -1,0 +1,63 @@
+// Grade prices of one product for each business (client, 25 Nov 2026): Rajat's and Rahul's
+// businesses keep their own four lists — 2 businesses × 4 grades = 8 prices. Every price is PER
+// PAIR (half a pair = one lens = half the price). A blank box means "Price on request": the shop
+// sees that instead of a price; nothing is guessed from another grade.
+import { PRICE_GRADES } from "@/lib/terms";
+
+export const BUSINESSES = ["Arsh Optical", "Sunshine Optical"];
+const GRADE_KEYS = ["courier", "stock_a", "stock_a_plus", "stock_platinum"];
+
+// The product's business_prices, or its older shared tier_prices for both businesses.
+export const initialBusinessPrices = (product) => {
+  const out = {};
+  BUSINESSES.forEach((b) => {
+    const src = product?.business_prices?.[b] || product?.tier_prices || {};
+    out[b] = Object.fromEntries(GRADE_KEYS.map((k) => [k, Number(src[k]) > 0 ? Number(src[k]) : ""]));
+  });
+  return out;
+};
+
+// What the save sends: numbers, blank → null; tier_prices follows the first business (older reports).
+export const pricesPayload = (bp) => {
+  const business_prices = Object.fromEntries(BUSINESSES.map((b) => [b, Object.fromEntries(GRADE_KEYS.map((k) => [k, Number(bp?.[b]?.[k]) > 0 ? Number(bp[b][k]) : null]))]));
+  return { business_prices, tier_prices: business_prices[BUSINESSES[0]] };
+};
+
+const label = (k) => PRICE_GRADES.find((g) => g.value === k)?.label || k;
+
+export function BusinessPrices({ value, onChange }) {
+  const set = (b, k, v) => onChange({ ...value, [b]: { ...value[b], [k]: v.replace(/[^\d.]/g, "") } });
+  const copyFirst = () => onChange({ ...value, [BUSINESSES[1]]: { ...value[BUSINESSES[0]] } });
+  return (
+    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <span className="text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider">Grade prices (per pair ₹)</span>
+        <button type="button" onClick={copyFirst} className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer">Copy {BUSINESSES[0]} prices to {BUSINESSES[1]}</button>
+      </div>
+      <p className="text-[11px] text-slate-500 mb-3">Each business has its own lists. Half a pair (one lens) costs half. Leave a box empty for "Price on request".</p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[520px] text-[12px]" style={{ borderCollapse: "collapse" }}>
+          <thead>
+            <tr className="text-slate-500">
+              <th className="text-left font-semibold pb-1.5 pr-2">Business</th>
+              {GRADE_KEYS.map((k) => <th key={k} className="text-left font-semibold pb-1.5 px-1">{label(k)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {BUSINESSES.map((b) => (
+              <tr key={b}>
+                <td className="py-1 pr-2 font-semibold text-slate-700 whitespace-nowrap">{b}</td>
+                {GRADE_KEYS.map((k) => (
+                  <td key={k} className="py-1 px-1">
+                    <input inputMode="decimal" value={value?.[b]?.[k] ?? ""} onChange={(e) => set(b, k, e.target.value)} placeholder="On request" aria-label={`${b} ${label(k)} price per pair`}
+                      className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-emerald-500 placeholder:font-normal placeholder:text-slate-400" />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -10,7 +10,8 @@ import { currentUser, roleLabel, businessLabel } from "@/lib/roles";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import { timeAgo } from "@/pages/dashboard/parts";
 
-const DEPARTMENTS = ["Accounts", "Purchase", "Stock Management", "Dispatch", "Maintenance", "Sales"];
+// Same list as the server (db/models/Task.js): the client's departments.
+const DEPARTMENTS = ["Sales", "Purchase", "Accounts", "Order Processing", "Stock Management"];
 const URGENCY = [
   ["Urgent", "Urgent (also sends an alert)"],
   ["Short", "Short (soon)"],
@@ -67,7 +68,7 @@ function NewTask({ onClose, onCreated }) {
         <div className="p-5 space-y-4">
           <label className="block">
             <span className="block text-[13px] font-semibold text-slate-700 mb-1">What needs doing <span className="text-rose-500">*</span></span>
-            <textarea autoFocus rows={3} maxLength={500} value={form.title} onChange={set("title")} placeholder="Example: Faulty wire near rack D2 on floor 2" className={`${inputCls(errors.title)} h-auto py-2 resize-y`} />
+            <textarea autoFocus rows={3} maxLength={500} value={form.title} onChange={set("title")} placeholder="Example: Check the credit limit request of Sharma Opticals" className={`${inputCls(errors.title)} h-auto py-2 resize-y`} />
             {errors.title && <span role="alert" className="text-[12px] text-rose-600">{errors.title}</span>}
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

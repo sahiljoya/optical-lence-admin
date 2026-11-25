@@ -20,6 +20,7 @@ import {
   Plus,
   Lock,
   ListTodo,
+  CalendarDays,
 } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
 import { isWorkHomeUser } from "@/lib/roles";
@@ -34,6 +35,8 @@ export const NAV = [
     // Tasks: every role (manual section 7); the red number = open tasks given to me.
     children: [{ key: "tasks", label: "Tasks", icon: ListTodo, to: "/tasks", badge: "tasks" }],
   },
+  // My Calendar (manual section 8): not warehouse or dispatch. Red number = today's + overdue events.
+  { key: "calendar", label: "My Calendar", icon: CalendarDays, to: "/calendar", perm: "USE_CALENDAR", badge: "calendar" },
   {
     key: "customers",
     label: "Customers",

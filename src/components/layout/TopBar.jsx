@@ -27,6 +27,8 @@ const notifTargetPath = (n) => {
       return "/support";
     case "Task":
       return "/tasks";
+    case "CalendarEvent":
+      return "/calendar";
     default:
       return null;
   }

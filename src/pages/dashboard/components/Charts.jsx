@@ -1,6 +1,6 @@
 // Charts of the home page and its detail pages (manual section 6), in the admin's own colours.
 import { useEffect, useRef, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const KEYS = ["c-line", "c-bar-a", "c-bar-b", "c-grid", "c-d1", "c-d2", "c-d3", "c-d4", "c-d5", "muted", "card"];
 
@@ -148,5 +148,31 @@ export function BarList({ rows, fmt }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+// Bars for this period with a line for the period it is compared with (customer page, Sales
+// growth view). data: [{ label, value, before, dim? }].
+export function ComboChart({ data, fmt, short = fmt, height = 240, barName = "This period", lineName = "Compared with" }) {
+  const [ref, t] = useTokens();
+  const tick = { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
+  return (
+    <div ref={ref} style={{ height }} className="w-full">
+      {t && (
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 12, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid vertical={false} strokeDasharray="4 4" stroke={t["c-grid"]} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} interval={0} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => short(v)} allowDecimals={false} />
+            <Tooltip cursor={{ fill: t["c-grid"], opacity: 0.4 }} formatter={(v, n) => [fmt(v), n]} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+            <Legend wrapperStyle={{ fontSize: 11 }} iconSize={10} />
+            <Bar name={barName} dataKey="value" radius={[5, 5, 0, 0]} maxBarSize={28}>
+              {data.map((d, i) => <Cell key={i} fill={t["c-bar-a"]} opacity={d.dim ? 0.5 : 1} />)}
+            </Bar>
+            <Line name={lineName} type="monotone" dataKey="before" stroke={t["c-d3"] || t.muted} strokeWidth={2} dot={{ r: 2.5 }} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      )}
+    </div>
   );
 }
