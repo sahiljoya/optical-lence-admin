@@ -494,16 +494,10 @@ export function Dispatch() {
                           </button>
                         )}
                         {order.status === "DISPATCHED" && (
-                          <button
-                            onClick={() => handleMarkDelivered(order)}
-                            disabled={!canManageDispatch}
-                            className="mx-auto flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white transition-colors rounded-lg font-bold text-[12px] border border-emerald-200 disabled:opacity-50"
-                          >
-                            <CheckCircle size={13} /> Mark Delivered
-                          </button>
+                          <span className="text-[12px] text-slate-500 font-medium">Handed to courier</span>
                         )}
                         {order.status === "DELIVERED" && (
-                          <span className="text-[12px] text-slate-400 font-medium">Completed</span>
+                          <span className="text-[12px] text-slate-400 font-medium">Handed to courier</span>
                         )}
                       </td>
                     </tr>

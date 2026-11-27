@@ -157,7 +157,7 @@ export function Customers() {
         </div>
         <div className="flex flex-wrap gap-2">
           {hasPermission("APPROVE_CUSTOMER") && (
-            <Link to="/pending-accounts" className="h-10 px-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
+            <Link to="/approvals" className="h-10 px-4 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
               <CheckCircle2 size={16} /> Approvals{approvals > 0 ? ` (${approvals})` : ""}
             </Link>
           )}

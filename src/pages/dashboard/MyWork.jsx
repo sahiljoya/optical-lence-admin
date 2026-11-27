@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  CheckCircle2, ListTodo, ListChecks, Truck, RefreshCw, Undo2, ShieldCheck, Headphones, CreditCard, Plus, Search, ClipboardList, Users, BarChart3, Loader2, ChevronRight,
+  CheckCircle2, ListTodo, ListChecks, Truck, RefreshCw, Undo2, ShieldCheck, Headphones, Plus, Search, ClipboardList, Users, BarChart3, Loader2, ChevronRight,
 } from "lucide-react";
 import { dashboardService } from "@/services/dashboardService";
 import { navService } from "@/services/navService";
@@ -25,8 +25,7 @@ const WORK = [
   ["dispatch", Truck, "Pack and hand over", "Picked orders to box and give to the courier", { to: "/dispatch" }, "MANAGE_DISPATCH"],
   ["refill", RefreshCw, "Refill the racks", "Powers to bring up from the reserve godown", { to: "/replenishment" }, "MANAGE_INVENTORY"],
   ["returns", Undo2, "Check returns", "Returns waiting for your step", { to: "/returns" }, "VIEW_RETURNS"],
-  ["approvals", ShieldCheck, "Approvals", "New shops waiting for a decision", { to: "/pending-accounts" }, "APPROVE_CUSTOMER"],
-  ["billing", CreditCard, "Credit and price requests", "Requests waiting for a decision", { to: "/billing", search: { tab: "limit_requests" } }, ["APPROVE_CREDIT_LIMIT", "APPROVE_DISCOUNT"]],
+  ["approvals", ShieldCheck, "Approvals", "Requests you can decide", { to: "/approvals" }, ["APPROVE_CUSTOMER", "APPROVE_CREDIT_LIMIT", "APPROVE_DISCOUNT", "VIEW_PURCHASING"]],
   ["support", Headphones, "Support tickets", "Complaints from shops to answer", { to: "/support" }, "MANAGE_SUPPORT"],
   ["tasks", ListTodo, "My tasks", "Work given to you", { to: "/tasks" }, null],
 ];

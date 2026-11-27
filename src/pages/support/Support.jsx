@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import {
   Search,
   Plus,
@@ -36,8 +37,7 @@ export function Support() {
 
   // New Ticket Modal State
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
-  const [customers, setCustomers] = useState([]);
-  const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [ticketShop, setTicketShop] = useState(null); // shop chosen for a new ticket
   const [creatingTicket, setCreatingTicket] = useState(false);
   const [newTicketForm, setNewTicketForm] = useState({
     customerId: "",
@@ -117,33 +117,6 @@ export function Support() {
     }
   }, [selectedTicketDetail?.messages]);
 
-  // Load customers for New Ticket Modal
-  useEffect(() => {
-    if (showNewTicketModal && customers.length === 0) {
-      setLoadingCustomers(true);
-      customerService
-        .getCustomers({ is_active: true, approval_status: "APPROVED", limit: 100 })
-        .then((res) => {
-          const list = Array.isArray(res?.data?.list)
-            ? res.data.list
-            : Array.isArray(res?.data?.customers)
-            ? res.data.customers
-            : Array.isArray(res?.data)
-            ? res.data
-            : [];
-          setCustomers(list);
-          if (list.length > 0) {
-            setNewTicketForm((prev) => ({ ...prev, customerId: list[0]?._id || "" }));
-          }
-        })
-        .catch((err) => {
-          console.error("Error fetching customers:", err);
-        })
-        .finally(() => {
-          setLoadingCustomers(false);
-        });
-    }
-  }, [showNewTicketModal, customers.length]);
 
   // Send Reply
   const handleSendReply = async (e) => {
@@ -216,8 +189,9 @@ export function Support() {
       const created = res.data;
       notify.success("Support ticket created successfully.");
       setShowNewTicketModal(false);
+      setTicketShop(null);
       setNewTicketForm({
-        customerId: customers[0]?._id || "",
+        customerId: "",
         subject: "",
         category: "Order Inquiry",
         priority: "Medium",
@@ -575,28 +549,11 @@ export function Support() {
                 <label className="block text-[12px] font-bold text-slate-700 mb-1.5">
                   Customer / Shop
                 </label>
-                {loadingCustomers ? (
-                  <div className="text-[13px] text-slate-400 py-2">Loading customer list...</div>
-                ) : (
-                  <select
-                    className="w-full h-11 px-3 border border-slate-200 rounded-lg text-[13px] focus:border-blue-500 focus:outline-none bg-white"
-                    value={newTicketForm.customerId}
-                    onChange={(e) =>
-                      setNewTicketForm({ ...newTicketForm, customerId: e.target.value })
-                    }
-                    required
-                  >
-                    <option value="" disabled>
-                      Select a customer
-                    </option>
-                    {Array.isArray(customers) &&
-                      customers.map((c) => (
-                        <option key={c._id} value={c._id}>
-                          {c.company_name || c.name} ({c.phone || "No phone"})
-                        </option>
-                      ))}
-                  </select>
-                )}
+                {/* Approved shops only, 10 at a time, searched on the server. */}
+                <CustomerPicker
+                  value={ticketShop}
+                  onChange={(c) => { setTicketShop(c); setNewTicketForm({ ...newTicketForm, customerId: c?._id || "" }); }}
+                />
               </div>
 
               <div className="mb-4">

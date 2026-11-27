@@ -1,4 +1,8 @@
 import {
+  PhoneCall,
+  Glasses,
+  MonitorSmartphone,
+  MapPin,
   Home,
   Users,
   ClipboardList,
@@ -50,9 +54,32 @@ export const NAV = [
         key: "approvals",
         label: "Approvals",
         icon: CheckCircle2,
-        to: "/pending-accounts",
-        perm: "APPROVE_CUSTOMER",
+        to: "/approvals",
+        perm: ["APPROVE_CUSTOMER", "APPROVE_CREDIT_LIMIT", "APPROVE_DISCOUNT", "REQUEST_CREDIT_LIMIT", "REQUEST_DISCOUNT", "VIEW_PURCHASING", "MANAGE_SUPER_MASTER"],
         badge: "approvals",
+      },
+      {
+        key: "followups",
+        label: "Order follow-ups",
+        icon: PhoneCall,
+        to: "/followups",
+        perm: "VIEW_CUSTOMERS",
+        badge: "followups",
+      },
+      {
+        key: "devices",
+        label: "Customer devices",
+        icon: MonitorSmartphone,
+        to: "/devices",
+        perm: "VIEW_CUSTOMERS",
+        badge: "devices",
+      },
+      {
+        key: "exclusives",
+        label: "City Exclusives",
+        icon: MapPin,
+        to: "/city-exclusives",
+        perm: "VIEW_CUSTOMERS",
       },
       {
         key: "review",
@@ -73,6 +100,7 @@ export const NAV = [
     badge: "orders",
     children: [
       { key: "new-order", label: "New Order", icon: Plus, to: "/orders/new", perm: "PLACE_ORDER" },
+      { key: "rx-requests", label: "RX requests", icon: Glasses, to: "/rx-requests", perm: "VIEW_ORDERS", badge: "rx" },
     ],
   },
   {

@@ -334,30 +334,71 @@ function LedgerTab({ c, onPayment }) {
   );
 }
 
-// ---------- Notes ----------
-function NotesTab({ notes, onLog }) {
-  const [f, setF] = useState("all");
-  const kinds = [["all", "Everything"], ["Call", "Calls"], ["Visit", "Visits"], ["Other", "Notes"]];
-  const list = notes.filter((n) => f === "all" || n.type === f);
+// ---------- City-exclusive (manual 14) ----------
+function ShopExclusives({ c }) {
+  const [list, setList] = useState(null);
+  useEffect(() => { customerService.getShopExclusives(c._id).then((r) => setList(r.data?.list || [])).catch(() => setList([])); }, [c._id]);
+  if (!list || !list.length) return null;
   return (
-    <Card title="Notes" note="The case notes. Every call is written here with a Call tag; grievances join with section 13."
-      right={<button type="button" onClick={onLog} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"><Phone size={13} /> Log a call</button>}>
+    <Card title="City-exclusive" note={`Products only this shop may order in ${list[0].city}. Managed in Customers › City Exclusives.`}>
+      <ul className="divide-y divide-slate-100">
+        {list.map((x) => (
+          <li key={x._id} className="py-2 flex justify-between gap-3 text-[13px]">
+            <span><b className="text-slate-800">{x.product?.name}</b>{x.product?.code ? <span className="text-slate-400"> · {x.product.code}</span> : null}</span>
+            <span className="text-[12px] text-slate-500 text-right">{x.city} · {x.at ? `${x.given}, ${dmy(x.at)}` : x.given}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+// ---------- Notes ----------
+// The case notes (manual 13): notes typed by hand and every call, merged by date. Calls carry a
+// Call tag, grievances a Grievance tag. Nothing is copied: calls are read from the call log.
+const TAG_STYLE = { Call: ["var(--p-process-bg)", "var(--p-process)"], Grievance: ["var(--p-overdue-bg)", "var(--p-overdue)"], Visit: ["var(--p-pending-bg)", "var(--p-pending)"], Note: ["var(--soft-bg)", "var(--ink)"] };
+function NotesTab({ c, onLog, reloadKey }) {
+  const [f, setF] = useState("all");
+  const [data, setData] = useState(null);
+  const [text, setText] = useState("");
+  const [saving, setSaving] = useState(false);
+  const load = () => customerService.getCaseNotes(c._id).then((r) => setData(r.data)).catch(() => setData({ list: [], counts: {} }));
+  useEffect(() => { load(); }, [c._id, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const add = async () => {
+    if (!text.trim()) return notify.warning("Write the note first.");
+    setSaving(true);
+    try { await customerService.createCustomerNote(c._id, { type: "Other", note: text.trim() }); setText(""); notify.success("Note added."); load(); }
+    catch (e) { notify.error(e.message || "Could not save the note."); }
+    finally { setSaving(false); }
+  };
+  const kinds = [["all", "Everything", data?.counts?.all], ["grievance", "Grievances", data?.counts?.grievance], ["call", "Calls", data?.counts?.call], ["note", "Notes", data?.counts?.note]];
+  const list = (data?.list || []).filter((n) => f === "all" || n.kind === f);
+  return (
+    <Card title="Case notes" note="A running record of conversations: every call and every grievance is written here, so anyone can pick up where the last person left off.">
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={2000} placeholder="What did the shop say?" className="w-full p-2.5 border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500" />
+      <div className="flex flex-wrap gap-2 mt-2 mb-3">
+        <button type="button" disabled={saving} onClick={add} className="vw-btn-primary h-8 px-3 text-[12px] font-semibold rounded-lg disabled:opacity-60">Add note</button>
+        <button type="button" onClick={onLog} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"><Phone size={13} /> Log a call or grievance</button>
+      </div>
       <div className="flex flex-wrap gap-1.5 mb-3">
-        {kinds.map(([k, l]) => (
+        {kinds.map(([k, l, n]) => (
           <button key={k} type="button" aria-pressed={f === k} onClick={() => setF(k)} className={`h-7 px-2.5 rounded-full text-[12px] font-semibold border cursor-pointer ${f === k ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-200 text-slate-600"}`}>
-            {l} <span className={f === k ? "text-white/80" : "text-slate-400"}>{k === "all" ? notes.length : notes.filter((n) => n.type === k).length}</span>
+            {l} <span className={f === k ? "text-white/80" : "text-slate-400"}>{n ?? 0}</span>
           </button>
         ))}
       </div>
-      {list.length === 0 ? <p className="text-[13px] text-slate-400">No notes.</p> : (
+      {!data ? <Loader2 size={16} className="animate-spin text-slate-400" /> : list.length === 0 ? <p className="text-[13px] text-slate-400">Nothing here yet.</p> : (
         <ul className="divide-y divide-slate-100">
-          {list.map((n) => (
-            <li key={n._id} className="py-2.5">
-              <div className="flex items-center gap-2"><span className="vw-pill" style={{ background: "var(--p-process-bg)", color: "var(--p-process)" }}>{n.type}</span><span className="text-[12px] font-semibold text-slate-700">{n.staff_id?.name || "Staff"}</span><span className="text-[11px] text-slate-400 ml-auto">{dmyhm(Number(n.createdAt) || n.createdAt)}</span></div>
-              <p className="text-[13px] text-slate-700 mt-1 break-words">{n.note}</p>
-              {n.next_call_date && <div className="text-[11px] text-amber-700 font-medium mt-1">Next call: {dmy(n.next_call_date)}</div>}
-            </li>
-          ))}
+          {list.map((n) => {
+            const [bg, fg] = TAG_STYLE[n.tag] || TAG_STYLE.Note;
+            return (
+              <li key={n._id} className="py-2.5">
+                <div className="flex items-center gap-2"><span className="vw-pill" style={{ background: bg, color: fg }}>{n.tag}</span><span className="text-[12px] font-semibold text-slate-700">{n.by}</span><span className="text-[11px] text-slate-400 ml-auto">{dmyhm(n.at)}</span></div>
+                <p className="text-[13px] text-slate-700 mt-1 break-words">{n.text}</p>
+                {n.next_call_date && <div className="text-[11px] text-amber-700 font-medium mt-1">Next call: {dmy(n.next_call_date)}</div>}
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>
@@ -461,6 +502,7 @@ export function CustomerPanel({ c, tab, setTab, onClose, salespeople = [], notes
                 <FromShop c={c} />
                 <SetByVishal c={c} salespeople={salespeople} onEdit={actions.onEdit} onGst={actions.onGst} onDistributor={actions.onDistributor} />
               </div>
+              {!isSub && <ShopExclusives c={c} />}
               {slots.kyc}
               {!isSub && hasPermission(["VIEW_BILLING", "APPROVE_CREDIT_LIMIT"]) && hasPermission("VIEW_PRICES") && (
                 <Card title="Reminders" note="The shop's payment plan and internal reminders (Billing › Payment reminders). They also show in My Calendar.">
@@ -483,7 +525,7 @@ export function CustomerPanel({ c, tab, setTab, onClose, salespeople = [], notes
           {current === "network" && <Network c={c} />}
           {current === "orders" && <OrdersTab c={c} cart={slots.cart} />}
           {current === "ledger" && <LedgerTab c={c} onPayment={actions.onPayment} />}
-          {current === "notes" && <NotesTab notes={notes} onLog={actions.onLogCall} />}
+          {current === "notes" && <NotesTab c={c} onLog={actions.onLogCall} reloadKey={actions.notesKey} />}
           {current === "activity" && <ActivityTab c={c} />}
         </div>
       </aside>

@@ -3,6 +3,9 @@ import { makeRequestAuth } from "@/config/apiClient";
 export const customerService = {
   getCustomers: (params = {}) => makeRequestAuth("post", "/admin/customer/list", params),
 
+  // Approved, active shops only, 10 at a time with server search (components/customers/CustomerPicker).
+  pickShops: (params = {}) => makeRequestAuth("post", "/admin/customer/picker", params),
+
   getCustomerById: (id) => makeRequestAuth("get", `/admin/customer/detail/${id}`),
 
   getPendingCustomers: (params = {}) => makeRequestAuth("post", "/admin/customer/pending-list", params),
@@ -18,6 +21,39 @@ export const customerService = {
   approveOwner: (customerId) => makeRequestAuth("post", "/admin/customer/approve-owner", { customerId }),
 
   rejectCustomer: (data) => makeRequestAuth("post", "/admin/customer/reject", data),
+
+  // Customer devices (manual 15)
+  getDevices: (params = {}) => makeRequestAuth("get", "/admin/devices", params),
+  approveDevice: (id, code) => makeRequestAuth("post", `/admin/devices/${id}/approve`, { code }),
+  refuseDevice: (id, why) => makeRequestAuth("post", `/admin/devices/${id}/refuse`, { why }),
+  signOutDevice: (id) => makeRequestAuth("post", `/admin/devices/${id}/sign-out`, {}),
+  removeDevice: (id) => makeRequestAuth("post", `/admin/devices/${id}/remove`, {}),
+  setDeviceLimit: (loginId, limit) => makeRequestAuth("post", `/admin/login/${loginId}/device-limit`, { limit }),
+  setDeviceRules: (data) => makeRequestAuth("post", "/admin/devices/rules", data),
+  getShopDevices: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/devices`),
+
+  // City Exclusives (manual 14)
+  getCityExclusives: (params = {}) => makeRequestAuth("get", "/admin/city-exclusives", params),
+  getExclusiveCities: () => makeRequestAuth("get", "/admin/city-exclusives/cities"),
+  getExclusiveProducts: (params = {}) => makeRequestAuth("get", "/admin/city-exclusives/products", params),
+  previewExclusive: (shopId) => makeRequestAuth("get", "/admin/city-exclusives/preview", { shop_id: shopId }),
+  giveExclusive: (data) => makeRequestAuth("post", "/admin/city-exclusives", data),
+  removeExclusive: (id, reason) => makeRequestAuth("post", `/admin/city-exclusives/${id}/remove`, { reason }),
+  getShopExclusives: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/exclusives`),
+
+  // Calls and follow-ups (manual 13)
+  getFollowups: (params = {}) => makeRequestAuth("get", `/admin/followups?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "")).toString()}`),
+  getCallContext: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/call-context`),
+  logCall: (customerId, data) => makeRequestAuth("post", `/admin/customer/${customerId}/calls`, data),
+  resolveGrievance: (callId, note) => makeRequestAuth("post", `/admin/calls/${callId}/resolve`, { note }),
+  setFollowDays: (customerId, days) => makeRequestAuth("post", `/admin/customer/${customerId}/follow-days`, { days }),
+  bulkFollowDays: (data) => makeRequestAuth("post", "/admin/followups/bulk", data),
+  getCaseNotes: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/case-notes`),
+
+  // Customers › Approvals (manual 12)
+  getApprovals: (params = {}) => makeRequestAuth("get", `/admin/approvals?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "")).toString()}`),
+  decideOverLimit: (orderId, action, reason) => makeRequestAuth("post", `/admin/approvals/over-limit/${orderId}/decide`, { action, reason }),
+  decideSuperMasterChange: (changeId, action, reason) => makeRequestAuth("post", `/admin/approvals/super-master/${changeId}/decide`, { action, reason }),
 
   getRejectedCustomers: (params = {}) => makeRequestAuth("post", "/admin/customer/rejected-list", params),
 

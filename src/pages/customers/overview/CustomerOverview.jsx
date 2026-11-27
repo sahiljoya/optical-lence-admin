@@ -263,9 +263,9 @@ export function CustomerOverview({ id, reloadKey = 0, onCall, onEdit, onPrices, 
     const sumK = (ks) => byMonth(L, ks).reduce((s, m) => s + (data.money ? m.value : m.pieces), 0);
     const growth = change(sumK(l3), sumK(p3));
     const notes = data.notes;
-    const nextNote = notes.find((n) => n.next_call_date);
-    const lastCall = notes.find((n) => n.type === "Call");
-    return { L, fy, ytd, ytdPrev, prodFy, prodFyTotal, lastO, lastS, growth, nextCall: nextNote ? new Date(nextNote.next_call_date).getTime() : null, nextNote, lastCall, latestNote: notes[0]?.note || "" };
+    // The next call and the last call come from the call log (manual 13).
+    const fu = data.followup || null;
+    return { L, fy, ytd, ytdPrev, prodFy, prodFyTotal, lastO, lastS, growth, nextCall: fu?.next_at || null, fu, latestNote: notes[0]?.note || "" };
   }, [data]);
 
   if (error) return <div className="vw-card p-6 text-center text-[14px] text-rose-600">{error}</div>;
@@ -284,6 +284,17 @@ export function CustomerOverview({ id, reloadKey = 0, onCall, onEdit, onPrices, 
   const user = currentUser();
   const canPush = ["admin", "account_manager", "sales"].includes(user?.role?.name);
   const canPay = money && !isSub && hasPermission(["VIEW_BILLING", "APPROVE_CREDIT_LIMIT"]);
+  // Follow-up days (manual 13.4): owners and account managers.
+  const canFollow = !isSub && hasPermission("EDIT_CUSTOMER");
+  const changeFollow = async () => {
+    const cur = calc.fu?.follow_days || "";
+    const v = window.prompt("Call this shop when it has not ordered for how many days? Leave empty for Off.", String(cur));
+    if (v === null) return;
+    const days = v.trim() === "" ? null : Math.round(Number(v));
+    if (days !== null && !(days >= 1 && days <= 365)) { notify.warning("Type days between 1 and 365, or leave it empty for Off."); return; }
+    try { const r = await customerService.setFollowDays(c._id, days); notify.success(r.message || "Saved"); load(); }
+    catch (e) { notify.error(e.message || "Could not save."); }
+  };
 
   // Sales analysis
   const tKeys = lastMonths(keyOf(now), trendN);
@@ -371,11 +382,13 @@ export function CustomerOverview({ id, reloadKey = 0, onCall, onEdit, onPrices, 
             <CardHead icon={IndianRupee} tone="blue" title="Credit & payment" right={onOpenPanel && ["admin", "accounts", "account_manager"].includes(user?.role?.name)
               ? <button type="button" onClick={() => onOpenPanel("ledger")} className="text-[12px] font-semibold text-blue-600 hover:underline cursor-pointer">View ledger →</button>
               : hasPermission("VIEW_BILLING") && <Link to="/billing" search={{ ledger: String(c._id) }} className="text-[12px] font-semibold text-blue-600 hover:underline">View ledger →</Link>} />
-            <div className="rounded-xl px-4 py-3 flex items-center justify-between" style={{ background: "var(--t-blue-bg)" }}><span className="text-[14px] text-slate-700">Outstanding</span><b className="text-[20px] text-slate-900">{inr(credit.outstanding)}</b></div>
+            <div className="rounded-xl px-4 py-3 flex items-center justify-between" style={{ background: "var(--t-blue-bg)" }}><span className="text-[14px] text-slate-700">Outstanding (billed)</span><b className="text-[20px] text-slate-900">{inr(credit.outstanding)}</b></div>
             {credit.overdue_30 > 0 && <div className="rounded-xl px-4 py-3 flex items-center justify-between" style={{ background: "var(--p-overdue-bg)" }}><span className="text-[14px]" style={{ color: "var(--p-overdue)" }}>Overdue (over 30 days)</span><b className="text-[20px]" style={{ color: "var(--p-overdue)" }}>{inr(credit.overdue_30)}</b></div>}
             <dl className="text-[13px] divide-y divide-slate-100">
               {[
                 ["Credit limit", credit.credit_limit ? inr(credit.credit_limit) : "—"],
+                ["In open orders", inr(credit.open_orders || 0)],
+                ["Credit used", `${inr(credit.credit_used ?? credit.outstanding)} (billed + open orders)`],
                 ["Free to order", credit.free_to_order === null ? "—" : inr(credit.free_to_order)],
                 ["Avg. payment days", credit.avg_payment_days === null ? "—" : `${credit.avg_payment_days} days`],
                 ["Payment terms", credit.payment_terms || "—"],
@@ -439,18 +452,17 @@ export function CustomerOverview({ id, reloadKey = 0, onCall, onEdit, onPrices, 
               <CardHead icon={Phone} tone="orange" title="Follow-up" right={<button type="button" onClick={call} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"><Phone size={13} /> Call</button>} />
               {calc.nextCall ? (
                 <div className="rounded-xl px-3 py-2 text-[13px]" style={nextCallDue ? { background: "var(--p-overdue-bg)", color: "var(--p-overdue)" } : { background: "var(--p-pending-bg)", color: "var(--p-pending)" }}>
-                  <b>Next call {nextCallDue ? (calc.nextCall < dayStart(now) ? `was due ${dmy(calc.nextCall)}` : "due today") : dmy(calc.nextCall)}:</b> {calc.nextNote.note}
+                  <b>Next call {nextCallDue ? (calc.nextCall < dayStart(now) ? `was due ${dmy(calc.nextCall)}` : "due today") : dmy(calc.nextCall)}:</b> {calc.fu.why}{calc.fu.open?.note ? ` · “${calc.fu.open.note}”` : ""}
                 </div>
               ) : <p className="text-[13px] text-slate-400">No call booked.</p>}
               <dl className="text-[13px] divide-y divide-slate-100">
                 {[
-                  ["Last call", calc.lastCall ? `${dm(calc.lastCall.at)} · ${calc.lastCall.by || "—"}` : "No calls logged"],
-                  ["Follow-up every", "Not set"],
-                  ["Promises to pay", "None open"],
-                  ["Open grievances", "None"],
+                  ["Last call", calc.fu?.last_call ? `${dm(calc.fu.last_call.at)} · ${calc.fu.last_call.outcome_label} · ${calc.fu.last_call.by}` : "No calls logged"],
+                  ["Follow-up every", <span key="f">{calc.fu?.follow_days ? `${calc.fu.follow_days} days` : "Not set"}{canFollow && <button type="button" onClick={changeFollow} className="ml-2 text-[12px] font-semibold text-blue-600 hover:underline">Change</button>}</span>],
+                  ["Promise to pay", calc.fu?.ptp ? `${calc.fu.ptp.state}: ${calc.fu.ptp.why}` : "None open"],
+                  ["Open grievances", calc.fu?.open_grievances ? <Link key="g" to="/followups" search={{ tab: "griev" }} className="text-rose-600 hover:underline">{calc.fu.open_grievances}</Link> : "None"],
                 ].map(([k, v]) => <div key={k} className="flex justify-between gap-3 py-1.5"><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-800 text-right">{v}</dd></div>)}
               </dl>
-              <p className="text-[11px] text-slate-400">Follow-up days, promises to pay and grievances come with the calls screen (section 13).</p>
             </div>
           )}
           <div className="vw-card p-4 flex flex-col gap-3">

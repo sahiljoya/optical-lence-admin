@@ -22,52 +22,18 @@ export function Billing() {
   const [chartData, setChartData] = useState([]);
   const [ledgerEntries, setLedgerEntries] = useState([]);
   const [loadingLedgerEntries, setLoadingLedgerEntries] = useState(false);
-  const [limitRequests, setLimitRequests] = useState([]);
-  const [loadingRequests, setLoadingRequests] = useState(true);
-  const [discountRequests, setDiscountRequests] = useState([]);
-  const [loadingDiscountRequests, setLoadingDiscountRequests] = useState(true);
   const [search, setSearch] = useState("");
   const [activeTab, setActiveTab] = useState(routeSearch?.tab || "dues");
 
   // Modals state
   const [showReceiveModal, setShowReceiveModal] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
-  const [showApproveModal, setShowApproveModal] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
-  const [selectedRequest, setSelectedRequest] = useState(null);
 
   // Forms State
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMode, setPaymentMode] = useState("Cash");
-  const [approveAmount, setApproveAmount] = useState("");
-  const [approveRemarks, setApproveRemarks] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
-
-  const fetchLimitRequests = async () => {
-    setLoadingRequests(true);
-    try {
-      const res = await customerService.getLimitIncreaseQueue();
-      setLimitRequests(res.data || []);
-    } catch (err) {
-      console.error(err);
-      setLimitRequests([]);
-    } finally {
-      setLoadingRequests(false);
-    }
-  };
-
-  const fetchDiscountRequests = async () => {
-    setLoadingDiscountRequests(true);
-    try {
-      const res = await customerService.getDiscountRequestsQueue({ status: "PENDING" });
-      setDiscountRequests(res.data?.list || []);
-    } catch (err) {
-      console.error(err);
-      setDiscountRequests([]);
-    } finally {
-      setLoadingDiscountRequests(false);
-    }
-  };
 
   // Server-side pagination and debounce state
   const [currentPage, setCurrentPage] = useState(1);
@@ -134,13 +100,8 @@ export function Billing() {
     }
   };
 
-  const canApproveLimits = hasPermission("APPROVE_CREDIT_LIMIT");
-  const canApproveDiscounts = hasPermission("APPROVE_DISCOUNT");
-
   useEffect(() => {
     fetchChartData();
-    if (canApproveLimits) fetchLimitRequests();
-    if (canApproveDiscounts) fetchDiscountRequests();
   }, []);
 
   useEffect(() => {
@@ -153,25 +114,9 @@ export function Billing() {
     { id: "dues", label: "Outstanding Dues" },
     { id: "all", label: "All Accounts" },
     { id: "hold", label: "Hold / Limit Exceeded" },
-    ...(canApproveLimits ? [{ id: "limit_requests", label: "Limit Requests", badge: limitRequests.filter(r => r.status === "PENDING").length }] : []),
-    ...(canApproveDiscounts ? [{ id: "discount_requests", label: "Discount Requests", badge: discountRequests.length }] : []),
     // Manual 29.8: payment plans and internal reminders.
     { id: "reminders", label: "Payment reminders" },
   ];
-
-  // For request tabs, we filter client-side since requests are fewer in number
-  const filteredRequests = limitRequests.filter(req => {
-    const customerName = req.customer_id?.company_name || req.customer_id?.name || "";
-    const s = search.toLowerCase();
-    return customerName.toLowerCase().includes(s) || (req.reason || "").toLowerCase().includes(s);
-  });
-
-  const filteredDiscountRequests = discountRequests.filter(req => {
-    const customerName = req.customer_id?.company_name || req.customer_id?.name || "";
-    const productName = req.product_id?.brand || "";
-    const s = search.toLowerCase();
-    return customerName.toLowerCase().includes(s) || productName.toLowerCase().includes(s);
-  });
 
   // Server-computed total company dues (unaffected by page slice)
   const totalOutstanding = kpis.totalOutstanding;
@@ -217,13 +162,6 @@ export function Billing() {
     }
   };
 
-  const handleApproveClick = (req) => {
-    setSelectedRequest(req);
-    setApproveAmount(req.requested_amount.toString());
-    setApproveRemarks("");
-    setShowApproveModal(true);
-  };
-
   const submitPayment = async (e) => {
     e.preventDefault();
     const amount = parseFloat(paymentAmount);
@@ -243,69 +181,6 @@ export function Billing() {
       notify.error(err.message || "Failed to record payment.");
     } finally {
       setActionLoading(false);
-    }
-  };
-
-  const submitApproveLimit = async (e) => {
-    e.preventDefault();
-    const amount = parseFloat(approveAmount);
-    if (!amount || amount <= 0) return notify.warning("Enter a valid amount");
-
-    setActionLoading(true);
-    try {
-      await customerService.actionLimitIncrease({
-        requestId: selectedRequest._id,
-        action: "APPROVED",
-        approvedAmount: amount,
-        remarks: approveRemarks
-      });
-      notify.success(`Credit limit ${selectedRequest.change_type === "DECREASE" ? "decrease" : "increase"} of ₹${amount} approved for ${selectedRequest.customer_id?.company_name || selectedRequest.customer_id?.name}`);
-      setShowApproveModal(false);
-      await fetchLimitRequests();
-    } catch (err) {
-      notify.error(err.message || "Failed to approve limit request.");
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const handleRejectLimit = async (req) => {
-    const customerName = req.customer_id?.company_name || req.customer_id?.name;
-    if (!(await confirm(`The credit limit request from ${customerName} will be rejected.`, { title: "Reject this request?", acceptLabel: "Reject request", danger: true }))) return;
-
-    try {
-      await customerService.actionLimitIncrease({ requestId: req._id, action: "REJECTED" });
-      notify.success(`Request from ${customerName} rejected.`);
-      await fetchLimitRequests();
-    } catch (err) {
-      notify.error(err.message || "Failed to reject limit request.");
-    }
-  };
-
-  const handleApproveDiscount = async (req) => {
-    const customerName = req.customer_id?.company_name || req.customer_id?.name;
-    if (!(await confirm(`Special price of ₹${Number(req.requested_price || 0).toLocaleString("en-IN")} for ${req.product_id?.brand || "this product"} for ${customerName}.`, { title: "Approve this special price?", acceptLabel: "Approve price" }))) return;
-
-    try {
-      await customerService.actionDiscountRequest({ requestId: req._id, action: "APPROVE" });
-      notify.success(`Discount request for ${customerName} approved. Special price is now active.`);
-      await fetchDiscountRequests();
-    } catch (err) {
-      notify.error(err.message || "Failed to approve discount request.");
-    }
-  };
-
-  const handleRejectDiscount = async (req) => {
-    const customerName = req.customer_id?.company_name || req.customer_id?.name;
-    if (!(await confirm(`The special price request from ${customerName} will be rejected.`, { title: "Reject this request?", acceptLabel: "Reject request", danger: true }))) return;
-    const rejectionReason = window.prompt("Reason for rejection (optional):") || "";
-
-    try {
-      await customerService.actionDiscountRequest({ requestId: req._id, action: "REJECT", rejectionReason });
-      notify.success(`Discount request from ${customerName} rejected.`);
-      await fetchDiscountRequests();
-    } catch (err) {
-      notify.error(err.message || "Failed to reject discount request.");
     }
   };
 
@@ -462,7 +337,7 @@ export function Billing() {
       </div>
 
       {/* Stats Summary with Charts */}
-      {activeTab !== "limit_requests" && activeTab !== "discount_requests" && activeTab !== "reminders" && (
+      {activeTab !== "reminders" && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
           <div className="vw-card p-5 border-l-4 border-l-rose-500 flex flex-col justify-center bg-gradient-to-br from-white to-rose-50/30">
             <p className="text-[13px] font-bold text-slate-500 uppercase tracking-wider">Total Outstanding Due</p>
@@ -553,124 +428,7 @@ export function Billing() {
       {/* Content Area */}
       {activeTab !== "reminders" && <div className="mt-6 vw-card overflow-hidden">
         
-        {/* Limit Requests View */}
-        {activeTab === "limit_requests" ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-100 text-[12px] uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-4 font-bold">Request Details</th>
-                  <th className="px-5 py-4 font-bold text-right">Current Limit</th>
-                  <th className="px-5 py-4 font-bold text-right">Requested</th>
-                  <th className="px-5 py-4 font-bold">Reason</th>
-                  <th className="px-5 py-4 font-bold text-center">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loadingRequests ? (
-                  <tr><td colSpan="5" className="px-5 py-12 text-center text-slate-500">Loading requests...</td></tr>
-                ) : filteredRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan="5" className="px-5 py-12 text-center">
-                      <div className="flex flex-col items-center justify-center">
-                        <div className="w-12 h-12 bg-slate-50 rounded-full flex items-center justify-center mb-3">
-                          <ShieldAlert size={20} className="text-slate-400" />
-                        </div>
-                        <h3 className="text-[14px] font-bold text-slate-700">No pending requests</h3>
-                        <p className="text-[13px] text-slate-500 mt-1">All credit limit requests have been processed.</p>
-                      </div>
-                    </td>
-                  </tr>
-                ) : null}
-                {!loadingRequests && filteredRequests.map(req => (
-                  <tr key={req._id} className="hover:bg-slate-50/50 transition-colors group">
-                    <td className="px-5 py-4">
-                      <div className="font-bold text-[14px] text-slate-900">{req.customer_id?.company_name || req.customer_id?.name}</div>
-                      <div className="text-[12px] text-slate-500 mt-0.5">{req.customer_id?.city}{req.createdAt ? ` • ${new Date(req.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ""}</div>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="font-semibold text-[13px] text-slate-700">₹{req.current_limit.toLocaleString()}</div>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className={`font-bold text-[15px] ${req.change_type === "DECREASE" ? "text-rose-600" : "text-blue-600"}`}>{req.change_type === "DECREASE" ? "−" : "+"}₹{req.requested_amount.toLocaleString()}</div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <p className="text-[12px] text-slate-600 max-w-xs">{req.reason}</p>
-                    </td>
-                    <td className="px-5 py-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <button onClick={() => handleApproveClick(req)} className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition-colors rounded font-bold text-[12px] border border-emerald-200">
-                          <CheckCircle size={14} /> Approve
-                        </button>
-                        <button onClick={() => handleRejectLimit(req)} className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors rounded font-bold text-[12px] border border-rose-200">
-                          <XCircle size={14} /> Reject
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : activeTab === "discount_requests" ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-100 text-[12px] uppercase tracking-wider text-slate-500">
-                  <th className="px-5 py-4 font-bold">Request Details</th>
-                  <th className="px-5 py-4 font-bold text-right">Standard Rate</th>
-                  <th className="px-5 py-4 font-bold text-right">Requested Rate</th>
-                  <th className="px-5 py-4 font-bold">Reason</th>
-                  <th className="px-5 py-4 font-bold text-center">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loadingDiscountRequests ? (
-                  <tr><td colSpan="5" className="px-5 py-12 text-center text-slate-500">Loading requests...</td></tr>
-                ) : filteredDiscountRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan="5" className="px-5 py-12 text-center">
-                      <div className="flex flex-col items-center justify-center">
-                        <div className="w-12 h-12 bg-slate-50 rounded-full flex items-center justify-center mb-3">
-                          <ShieldAlert size={20} className="text-slate-400" />
-                        </div>
-                        <h3 className="text-[14px] font-bold text-slate-700">No pending requests</h3>
-                        <p className="text-[13px] text-slate-500 mt-1">All discount requests have been processed.</p>
-                      </div>
-                    </td>
-                  </tr>
-                ) : null}
-                {!loadingDiscountRequests && filteredDiscountRequests.map(req => (
-                  <tr key={req._id} className="hover:bg-slate-50/50 transition-colors group">
-                    <td className="px-5 py-4">
-                      <div className="font-bold text-[14px] text-slate-900">{req.customer_id?.company_name || req.customer_id?.name}</div>
-                      <div className="text-[12px] text-slate-500 mt-0.5">{req.product_id?.brand} {req.product_id?.product_code} • {req.salesperson_id?.name}{req.createdAt ? ` • ${new Date(req.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ""}</div>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="font-semibold text-[13px] text-slate-700">₹{req.standard_tier_price?.toLocaleString()}</div>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="font-bold text-[15px] text-blue-600">₹{req.requested_price?.toLocaleString()}</div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <p className="text-[12px] text-slate-600 max-w-xs">{req.reason}</p>
-                    </td>
-                    <td className="px-5 py-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <button onClick={() => handleApproveDiscount(req)} className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-600 hover:bg-emerald-600 hover:text-white transition-colors rounded font-bold text-[12px] border border-emerald-200">
-                          <CheckCircle size={14} /> Approve
-                        </button>
-                        <button onClick={() => handleRejectDiscount(req)} className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors rounded font-bold text-[12px] border border-rose-200">
-                          <XCircle size={14} /> Reject
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
+        {(
           /* Ledgers View */
           <>
             {/* Mobile View */}
@@ -854,59 +612,7 @@ export function Billing() {
         </div>
       )}
 
-      {/* Approve Limit Modal */}
-      {showApproveModal && selectedRequest && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50/50">
-              <h2 className="font-bold text-[15px] text-slate-800">Approve Credit Limit</h2>
-              <button onClick={() => setShowApproveModal(false)} className="text-slate-400 hover:text-slate-700">
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={submitApproveLimit} className="p-5">
-              <div className="mb-4">
-                <label className="block text-[12px] font-bold text-slate-500 uppercase tracking-wider mb-1">Customer</label>
-                <div className="font-semibold text-slate-900">{selectedRequest.customer_id?.company_name || selectedRequest.customer_id?.name}</div>
-                <div className="text-[12px] text-slate-500 mt-1">Current Limit: ₹{selectedRequest.current_limit.toLocaleString()}</div>
-              </div>
 
-              <div className="mb-4">
-                <label className="block text-[12px] font-bold text-slate-700 mb-1.5">Approve {selectedRequest.change_type === "DECREASE" ? "Decrease" : "Increase"} Amount (₹)</label>
-                <p className={`text-[11px] mb-2 font-medium ${selectedRequest.change_type === "DECREASE" ? "text-rose-600" : "text-blue-600"}`}>Requested {selectedRequest.change_type === "DECREASE" ? "decrease" : "increase"} of ₹{selectedRequest.requested_amount.toLocaleString()}</p>
-                <input
-                  type="number"
-                  value={approveAmount}
-                  onChange={e => setApproveAmount(e.target.value)}
-                  className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[14px] focus:outline-none focus:border-emerald-500 font-semibold"
-                  autoFocus
-                />
-                <p className="text-[11px] text-slate-500 mt-2">
-                  New Credit Limit will be: <span className="font-bold text-emerald-700">₹{Math.max(0, (selectedRequest.customer_id?.credit_limit ?? selectedRequest.current_limit) + (selectedRequest.change_type === "DECREASE" ? -1 : 1) * (parseFloat(approveAmount) || 0)).toLocaleString()}</span>
-                </p>
-              </div>
-
-              <div className="mb-6">
-                <label className="block text-[12px] font-bold text-slate-700 mb-1.5">Remarks (Optional)</label>
-                <input 
-                  type="text" 
-                  value={approveRemarks}
-                  onChange={e => setApproveRemarks(e.target.value)}
-                  placeholder="E.g. Approved for festive season"
-                  className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div className="flex gap-3">
-                <button type="button" onClick={() => setShowApproveModal(false)} className="flex-1 vw-btn-secondary h-10">Cancel</button>
-                <button type="submit" disabled={actionLoading} className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-[13px] rounded-lg h-10 transition-colors flex items-center justify-center gap-2">
-                  {actionLoading ? <Loader2 size={16} className="animate-spin" /> : "Confirm Approval"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* Ledger Statement Modal */}
       {showLedgerModal && selectedCustomer && (

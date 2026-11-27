@@ -9,21 +9,57 @@ import { lensTypeLabel, priceGradeLabel } from "@/lib/terms";
 import { signedPower } from "@/lib/power";
 import "@/styles/veriwide.css";
 
+// How an order moves (manual 16): five steps; step 5 is "Handed to courier" (older DELIVERED
+// orders show as step 5 too).
 const TIMELINE_STAGES = [
-  { id: "pending", label: "Order Placed", icon: Package },
-  { id: "processing", label: "Picking & Packing", icon: Clock },
-  { id: "shipped", label: "Dispatched", icon: Truck },
-  { id: "delivered", label: "Delivered", icon: CheckCircle2 }
+  { id: "received", label: "Received", icon: Package },
+  { id: "confirmed", label: "Confirmed", icon: CheckCircle2 },
+  { id: "picked", label: "Picked", icon: Clock },
+  { id: "packed", label: "Packed", icon: Package },
+  { id: "handed", label: "Handed to courier", icon: Truck },
 ];
-
-// Maps the real Order.status enum onto the 4 visual timeline stages above.
 const STAGE_INDEX = {
-  PLACED: 0, RECEIVED: 0, AWAITING_STOCK: 0, AVAILABILITY_CHECKED: 0, CONFIRMED: 0,
-  PICKING: 1, PACKING: 1,
-  DISPATCHED: 2,
-  DELIVERED: 3,
+  PLACED: 0, RECEIVED: 0, AWAITING_STOCK: 0, AVAILABILITY_CHECKED: 0,
+  CONFIRMED: 1, PICKING: 2, PACKING: 3, DISPATCHED: 4, DELIVERED: 4,
   CANCELLED: -1,
 };
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const whenText = (v) => { const d = new Date(Number(v) || v); return Number.isNaN(d.getTime()) ? "" : `${d.getDate()} ${MON[d.getMonth()]}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+// RX line (made at the lab): its lab step and the next button (people who may confirm orders).
+const LAB_LABEL = { waiting: "Confirmed: send to the lab", sent: "At the lab", received: "Received from the lab", repackaged: "Repackaged" };
+export function RxLabControl({ order, item, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [date, setDate] = useState("");
+  const [asking, setAsking] = useState(false);
+  const can = hasPermission("CONFIRM_ORDER") && ["CONFIRMED", "PICKING"].includes(order.status);
+  const next = { waiting: ["sent", "Sent to lab"], sent: ["received", "Mark received from lab"], received: ["repackaged", "Mark repackaged"] }[item.labStatus];
+  const run = async (action, expected_date) => {
+    setBusy(true);
+    try { const r = await orderApi.rxLabStep(order.dbId, { item_id: item.rawItemId, action, expected_date }); notify.success(r?.message || "Saved"); setAsking(false); onDone && onDone(); }
+    catch (e) { notify.error(e.message || "Could not save"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-2 flex flex-col items-start gap-1" onClick={(e) => e.stopPropagation()}>
+      <span className="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+        RX · {item.labStatus ? LAB_LABEL[item.labStatus] : "Made to order"}{item.eye ? ` · ${item.eye === "R" ? "Right" : "Left"} eye` : ""}
+      </span>
+      {item.labExpected && item.labStatus === "sent" && <span className="text-[11px] text-slate-500">Expected {new Date(item.labExpected).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+      {can && next && !asking && (
+        <button type="button" disabled={busy} onClick={() => (next[0] === "sent" ? setAsking(true) : run(next[0]))} className="h-7 px-2.5 rounded-lg border border-purple-300 bg-white text-[11px] font-semibold text-purple-700 hover:bg-purple-50 disabled:opacity-60">{next[1]}</button>
+      )}
+      {asking && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <label className="text-[11px] text-slate-600">Expected from the lab</label>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-7 px-2 rounded border border-slate-200 text-[12px]" />
+          <button type="button" disabled={busy || !date} onClick={() => run("sent", date)} className="h-7 px-2.5 rounded-lg bg-purple-600 text-white text-[11px] font-semibold disabled:opacity-60">Sent to lab</button>
+          <button type="button" onClick={() => setAsking(false)} className="h-7 px-2 text-[11px] text-slate-500">Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function formatProductRange(product) {
   if (!product) return "";
@@ -73,11 +109,15 @@ function mapOrder(raw) {
       coating: product.coating || "—",
       index: product.index || "—",
       range: formatProductRange(product),
-      // Real orders don't record which eye a line item is for — only one power set exists per item.
+      // eye "R" / "L" (RX lines with different eyes); otherwise the line is for both eyes.
       powers: {
-        right: { sph: it.sph, cyl: it.cyl, axis: it.axis, add: it.add },
-        left: { sph: "", cyl: "", axis: "", add: "" }
+        right: it.eye === "L" ? { sph: "", cyl: "", axis: "", add: "" } : { sph: it.sph, cyl: it.cyl, axis: it.axis, add: it.add },
+        left: it.eye === "R" ? { sph: "", cyl: "", axis: "", add: "" } : { sph: it.sph, cyl: it.cyl, axis: it.axis, add: it.add }
       },
+      eye: it.eye || null,
+      isRx: !!it.is_rx,
+      labStatus: it.lab_status || null,
+      labExpected: it.lab_expected_at || null,
       // requested_quantity / unit_price are always pieces / per piece; unit, unit_quantity and
       // unit_rate are what the customer ordered (older orders have none and were pieces).
       qty: reqQty,
@@ -103,7 +143,13 @@ function mapOrder(raw) {
     isUrgent: !!raw.is_urgent,
     trackingId: raw.tracking_number || "",
     stockDecision: raw.stock_decision || "NONE",
+    creditApproval: raw.credit_approval?.status || null,
+    creditReason: raw.credit_approval?.reason || "",
     isStockWait: !!raw.is_stock_wait,
+    confirmNote: raw.confirm_note || "",
+    confirmedBySystem: !!raw.confirmed_by_system,
+    cancelledLines: raw.cancelled_lines || [],
+    shopChanges: raw.shop_changes || [],
     items,
     placedBy: {
       name: isOwner ? (customer.company_name || customer.name || "Owner") : (placedByCust.name || "Staff"),
@@ -208,6 +254,8 @@ export function OrderDetails() {
     status: order.status, 
     trackingId: order.trackingId, 
     isUrgent: order.isUrgent, 
+    creditApproval: order.creditApproval,
+    creditReason: order.creditReason,
     deliveryPartner: (order.shipping?.transport && order.shipping.transport !== "—") ? order.shipping.transport : "DTDC" 
   };
 
@@ -268,6 +316,36 @@ export function OrderDetails() {
             </div>
           </div>
 
+          {/* Why it waits for staff, or "Confirmed by the system" (manual 16). */}
+          {order.confirmNote && (
+            <div className="rounded-xl px-4 py-2.5 text-[13px] bg-slate-50 border border-slate-200 text-slate-600">{order.confirmNote}</div>
+          )}
+
+          {/* Changes the shop made in the app (manual 16): staff deal with them as updates. */}
+          {order.shopChanges.length > 0 && (
+            <div className="rounded-xl p-4 bg-blue-50 border border-blue-200 text-[13px] text-blue-900">
+              <div className="font-bold mb-1">Changed by the shop in the app</div>
+              <ul className="space-y-0.5">
+                {order.shopChanges.map((c, i) => <li key={i}>{whenText(c.at)} · {c.what}{c.after_confirm ? " (after confirmation: check the pick list)" : ""}</li>)}
+              </ul>
+            </div>
+          )}
+
+          {/* Lines that left the order: short at confirmation, or removed / reduced by the shop. */}
+          {order.cancelledLines.length > 0 && (
+            <div className="vw-card p-4">
+              <div className="font-bold text-[13px] text-slate-800 mb-2">Cancelled lines</div>
+              <ul className="divide-y divide-slate-100 text-[13px]">
+                {order.cancelledLines.map((l, i) => (
+                  <li key={i} className="py-1.5 flex flex-wrap justify-between gap-2">
+                    <span>{l.product_name || "Lens"} <span className="font-mono text-slate-500">SPH {signedPower(l.sph)}{l.cyl ? ` CYL ${signedPower(l.cyl)}` : ""}{l.add ? ` ADD ${signedPower(l.add)}` : ""}</span> · {l.quantity} pcs</span>
+                    <span className="text-rose-600 font-semibold">{l.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {/* Awaiting Stock Shortage Alert Banner (ONLY in AWAITING_STOCK) */}
           {order.status === "AWAITING_STOCK" && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-900 shadow-xs">
@@ -327,6 +405,8 @@ export function OrderDetails() {
                               Range: <span className="font-semibold text-slate-800">{item.range}</span>
                             </div>
                           )}
+
+                          {item.isRx && <RxLabControl order={order} item={item} onDone={fetchOrder} />}
 
                           {item.patientName && (
                             <div className="mt-2 text-[10px] text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-sm inline-flex items-center gap-1 font-semibold uppercase tracking-wide">

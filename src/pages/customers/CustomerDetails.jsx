@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { CustomerOverview, AddPayment } from "./overview/CustomerOverview";
 import { CustomerPanel, customerSees } from "./panel/CustomerPanel";
 import { currentUser } from "@/lib/roles";
@@ -26,6 +27,8 @@ import {
 } from "recharts";
 import "@/styles/veriwide.css";
 import { formatPower as formatPowerText } from "@/lib/power";
+import { CallWindow } from "@/components/customers/CallWindow";
+import { ShopDevices } from "./ShopDevices";
 
 const ACCOUNT_STATUS_STYLES = {
   Hold: "bg-rose-50 text-rose-700 border-rose-200",
@@ -52,7 +55,6 @@ export function CustomerDetails() {
   const isAccounts = userRole === "accounts";
 
   const [data, setData] = useState(null);
-  const [allCustomers, setAllCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(null);
 
@@ -84,6 +86,8 @@ export function CustomerDetails() {
   // CRM Notes (visit/call log)
   const [notes, setNotes] = useState([]);
   const [overviewKey, setOverviewKey] = useState(0); // bump to reload the overview
+  const [calling, setCalling] = useState(false); // the call window (manual 13)
+  const [notesKey, setNotesKey] = useState(0); // bump to reload the case notes
   // The detail panel (manual 11): which tab is open (null = closed).
   const [panelTab, setPanelTab] = useState(null);
   const [showPanelPayment, setShowPanelPayment] = useState(false);
@@ -201,17 +205,9 @@ export function CustomerDetails() {
     }
   };
 
-  // Transfer a staff login: shops are searched when the window is open (not 500 loaded each time).
-  const [transferSearch, setTransferSearch] = useState("");
-  useEffect(() => {
-    if (!showTransferModal) return undefined;
-    const t = setTimeout(() => {
-      customerService.getCustomers({ tab: "all", search: transferSearch.trim() || undefined, limit: 30 })
-        .then((r) => setAllCustomers((r.data?.list || []).map((c) => ({ ...c, id: c._id })).filter((c) => c.id !== id && c.is_active !== false && !c.distributor_id)))
-        .catch(() => setAllCustomers([]));
-    }, transferSearch ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [showTransferModal, transferSearch, id]);
+  // Transfer a staff login: the target shop is picked with the shop picker (approved, active,
+  // not under a distributor; 10 at a time, searched on the server).
+  const [transferShop, setTransferShop] = useState(null);
 
   useEffect(() => {
     fetchData();
@@ -794,7 +790,7 @@ export function CustomerDetails() {
       <CustomerOverview
         id={id}
         reloadKey={overviewKey}
-        onCall={() => { setNoteForm({ type: "Call", note: "", next_call_date: "" }); setShowNoteModal(true); }}
+        onCall={() => setCalling(true)}
         onEdit={() => setPanelTab("overview")}
         onPrices={() => setPanelTab("prices")}
         onOpenPanel={setPanelTab}
@@ -818,7 +814,8 @@ export function CustomerDetails() {
             onRequestLimit: handleOpenLimitModal,
             onStatus: handleOpenStatusModal,
             onPayment: () => setShowPanelPayment(true),
-            onLogCall: () => { setNoteForm({ type: "Call", note: "", next_call_date: "" }); setShowNoteModal(true); },
+            onLogCall: () => setCalling(true),
+            notesKey,
             onReload: reloadAll,
           }}
           slots={{
@@ -872,512 +869,8 @@ export function CustomerDetails() {
           </div>
 
             </>),
-            devices: (<>
-          {/* Device Security Card */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-[13px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
-                  <MonitorSmartphone size={16} className="text-blue-600"/> Device Security & Locks
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {data.allow_multi_device
-                    ? "Multi-device login allowed across smartphones and browsers."
-                    : "Strict 1-device lock active per platform (Mobile App & Web)."}
-                </p>
-              </div>
-
-              {/* Multi-Device Permission Toggle */}
-              {hasPermission("EDIT_CUSTOMER") && (
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                    data.allow_multi_device
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      : "bg-slate-100 text-slate-600 border-slate-200"
-                  }`}>
-                    {data.allow_multi_device ? "Multi-Device ON" : "1-Device Lock"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleMultiDevice(!data.allow_multi_device)}
-                    disabled={actionLoading === "toggle-multi-device"}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                      data.allow_multi_device ? "bg-emerald-600" : "bg-slate-300"
-                    }`}
-                    title={data.allow_multi_device ? "Disable Multi-Device" : "Enable Multi-Device"}
-                  >
-                    {actionLoading === "toggle-multi-device" ? (
-                      <Loader2 size={12} className="animate-spin text-white mx-auto" />
-                    ) : (
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          data.allow_multi_device ? "translate-x-6" : "translate-x-1"
-                        }`}
-                      />
-                    )}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="p-5 space-y-4">
-              {/* If Multi-Device is ON and there are logged_in_devices, list them! */}
-              {data.allow_multi_device ? (
-                <div>
-                  <div className="flex items-center justify-between mb-2.5">
-                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                      Active Logged-In Devices ({data.logged_in_devices?.length || (data.device_id || data.web_device_id ? 1 : 0)})
-                    </span>
-                    {(data.logged_in_devices?.length > 0 || data.device_id || data.web_device_id) && (
-                      <button
-                        onClick={() => handleResetDevice(null)}
-                        disabled={actionLoading === "device-all"}
-                        className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
-                      >
-                        Reset All Devices
-                      </button>
-                    )}
-                  </div>
-
-                  {data.logged_in_devices && data.logged_in_devices.length > 0 ? (
-                    <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1.5 custom-scrollbar">
-                      {data.logged_in_devices.map((dev, idx) => (
-                        <div
-                          key={dev.device_id || idx}
-                          className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3"
-                        >
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <div className="mt-0.5 p-1.5 rounded-md bg-white border border-slate-200 text-slate-600 shrink-0">
-                              {dev.platform === "web" ? <Globe size={15} className="text-blue-600" /> : <Smartphone size={15} className="text-amber-600" />}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-slate-800 text-[13px] truncate">
-                                  {dev.device_name || (dev.platform === "web" ? "Web Browser" : "Mobile App")}
-                                </span>
-                                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold uppercase bg-slate-200/70 text-slate-700">
-                                  {dev.platform || "app"}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-400 font-mono truncate select-all mt-0.5" title={dev.device_id}>
-                                ID: {dev.device_id}
-                              </p>
-                              {dev.logged_in_at && (
-                                <p className="text-[10px] text-slate-400 mt-0.5">
-                                  Logged in: {new Date(dev.logged_in_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => handleRemoveDevice(dev.device_id, dev.device_name)}
-                            disabled={actionLoading === `device-remove-${dev.device_id}`}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer shrink-0"
-                            title="Revoke / Logout this device"
-                          >
-                            {actionLoading === `device-remove-${dev.device_id}` ? (
-                              <Loader2 size={14} className="animate-spin" />
-                            ) : (
-                              <Trash2 size={14} />
-                            )}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (data.device_id || data.web_device_id) ? (
-                    <div className="space-y-2">
-                      {data.device_id && (
-                        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-center justify-between">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Smartphone size={15} className="text-amber-600 shrink-0" />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-800 text-[13px]">{data.device_name || "Mobile App"}</div>
-                              <p className="text-[11px] text-slate-400 font-mono truncate">{data.device_id}</p>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => handleResetDevice("app")}
-                            disabled={actionLoading === "device-app"}
-                            className="text-xs font-semibold text-amber-700 hover:underline"
-                          >
-                            Reset
-                          </button>
-                        </div>
-                      )}
-                      {data.web_device_id && (
-                        <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-center justify-between">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Globe size={15} className="text-blue-600 shrink-0" />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-800 text-[13px]">{data.web_device_name || "Web Browser"}</div>
-                              <p className="text-[11px] text-slate-400 font-mono truncate">{data.web_device_id}</p>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => handleResetDevice("web")}
-                            disabled={actionLoading === "device-web"}
-                            className="text-xs font-semibold text-amber-700 hover:underline"
-                          >
-                            Reset
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="py-6 text-center text-slate-400 text-xs italic bg-slate-50 rounded-lg border border-dashed border-slate-200">
-                      No devices logged in yet. Customer can log in from any phone or browser.
-                    </div>
-                  )}
-                </div>
-              ) : (
-                /* Single Device Mode (Standard) */
-                <div className="space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      <span className="flex items-center gap-1.5">
-                        <Smartphone size={14} className="text-amber-600" /> App Device Lock
-                      </span>
-                      {data.device_id ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          Locked
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500">
-                          Not Bound
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[13px] font-medium text-slate-800 mb-1">
-                      {data.device_name || data.device_id || <span className="text-slate-400 font-normal italic">No mobile app bound</span>}
-                    </p>
-                    {data.device_id && (
-                      <p className="text-[11px] text-slate-500 font-mono truncate mb-2 bg-slate-50 px-2 py-1 rounded border border-slate-200 select-all" title={data.device_id}>
-                        {data.device_id}
-                      </p>
-                    )}
-                    <button 
-                      onClick={() => handleResetDevice("app")} 
-                      disabled={!data.device_id || actionLoading === "device-app"} 
-                      className="w-full h-8 flex items-center justify-center gap-2 text-[12px] font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
-                    >
-                      {actionLoading === "device-app" ? <Loader2 size={14} className="animate-spin" /> : "Reset Mobile Device Lock"}
-                    </button>
-                  </div>
-
-                  <div className="pt-4 border-t border-slate-100">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      <span className="flex items-center gap-1.5">
-                        <Globe size={14} className="text-blue-600" /> Web Browser Lock
-                      </span>
-                      {data.web_device_id ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          Locked
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-500">
-                          Not Bound
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[13px] font-medium text-slate-800 mb-1">
-                      {data.web_device_name || data.web_device_id || <span className="text-slate-400 font-normal italic">No web browser bound</span>}
-                    </p>
-                    {data.web_device_id && (
-                      <p className="text-[11px] text-slate-500 font-mono truncate mb-2 bg-slate-50 px-2 py-1 rounded border border-slate-200 select-all" title={data.web_device_id}>
-                        {data.web_device_id}
-                      </p>
-                    )}
-                    <button 
-                      onClick={() => handleResetDevice("web")} 
-                      disabled={!data.web_device_id || actionLoading === "device-web"} 
-                      className="w-full h-8 flex items-center justify-center gap-2 text-[12px] font-semibold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
-                    >
-                      {actionLoading === "device-web" ? <Loader2 size={14} className="animate-spin" /> : "Reset Web Browser Lock"}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-            </>),
-            cart: (<>
-            {/* Active Cart */}
-            <div className="bg-white rounded-xl border border-border shadow-sm flex flex-col h-[340px]">
-              <div className="p-4 sm:p-5 border-b border-border bg-slate-50/50 flex items-center justify-between shrink-0">
-                <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                  <ShoppingCart size={16} className="text-amber-500"/> Active Cart
-                </h3>
-                {cartItems.length > 0 && (
-                  <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                    {cartItems.length} {cartItems.length === 1 ? "item" : "items"}
-                  </span>
-                )}
-              </div>
-              <div className="p-4 sm:p-5 space-y-3 flex-1 overflow-y-auto custom-scrollbar">
-                {cartItems.length > 0 ? cartItems.map(item => (
-                  <div key={item._id} className="flex items-center justify-between p-3.5 bg-white border border-slate-200 shadow-sm rounded-lg hover:border-slate-300 transition-colors">
-                    <div>
-                      <div className="font-semibold text-[13px] text-slate-800">
-                        {[item.product_id?.brand, item.product_id?.index, item.product_id?.base, item.product_id?.coating].filter(Boolean).join(" ") || "Product"}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-1">{formatPowerText(item)}</div>
-                      {item.added_by && (item.added_by._id?.toString() !== id?.toString()) && (
-                        <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200 rounded-sm px-1.5 py-0.5 inline-block mt-1.5 font-semibold uppercase tracking-wide">
-                          Added by: {item.added_by.name}
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      {seesMoney && <div className="font-bold text-[14px] text-slate-900">₹{item.unit_price}</div>}
-                      <div className="text-[11px] font-medium text-slate-500">Qty: {item.quantity}</div>
-                    </div>
-                  </div>
-                )) : (
-                  <div className="text-center py-8 text-slate-500 text-[13px]">Cart is empty.</div>
-                )}
-              </div>
-            </div>
-            </>),
-            prices: seesMoney ? (<>
-          {/* Section: Special Negotiated Pricing (Floor-Protected Sub-List) */}
-          <div id="customer-prices" className="scroll-mt-24 bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-            <div className="p-5 border-b border-border bg-slate-50/50">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                    <Tag size={16} className="text-blue-600"/> Special Negotiated Pricing (Sub-List)
-                  </h3>
-                  <p className="text-[12px] text-slate-500 mt-0.5">
-                    {isOwner || isAccounts
-                      ? "Directly set custom lens rates for this shop. Rates cannot be lower than the product floor price."
-                      : "Request custom lens rates with a commitment note for Accounts approval."}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Set / request a negotiated price (brand → power → product, role based) */}
-            <NegotiatedPriceForm customerId={id} pricingTier={data.pricing_tier} onSaved={fetchData} />
-
-            {/* List of Active Negotiated Prices */}
-            <div className="overflow-x-auto overflow-y-auto max-h-[260px] w-full custom-scrollbar">
-              <table className="w-full text-left text-[13px] min-w-[560px]">
-                <thead className="bg-slate-50 border-b border-border text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10 shadow-2xs">
-                  <tr>
-                    <th className="py-2.5 px-4 sm:px-5 font-semibold">Product Description</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right">Standard Rate</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right">Floor Price</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right">Special Price</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right w-16">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {negotiatedPrices.length > 0 ? negotiatedPrices.map(np => {
-                    const prod = np.product_id || {};
-                    const stdRate = prod.tier_prices?.[data.pricing_tier] ?? "-";
-                    return (
-                      <tr key={np._id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-3 px-4 sm:px-5">
-                          <div className="font-semibold text-slate-800">
-                            {[prod.brand, prod.index, prod.base, prod.coating].filter(Boolean).join(" ") || "Product"}
-                          </div>
-                          <div className="text-[11px] text-slate-400 font-mono">{prod.product_code || "-"}</div>
-                        </td>
-                        <td className="py-3 px-3 sm:px-4 text-right text-slate-500">₹{stdRate}</td>
-                        <td className="py-3 px-3 sm:px-4 text-right text-slate-500">₹{prod.min_selling_price ?? "-"}</td>
-                        <td className="py-3 px-3 sm:px-4 text-right font-bold text-emerald-600 text-[14px]">
-                          ₹{np.negotiated_price}
-                        </td>
-                        <td className="py-3 px-3 sm:px-4 text-right">
-                          <button 
-                            onClick={() => handleDeleteNegotiatedPrice(prod._id || np.product_id)} 
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                            title="Revert to standard tier rate"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  }) : (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-500 text-[13px]">
-                        No special negotiated prices pinned for this retailer. (Customer buys at the standard <strong>{priceGradeLabel(data.pricing_tier)}</strong> price list).
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-            </>) : null,
-            limitHistory: seesMoney ? (<>
-          {/* Section: Credit Limit Request History */}
-          <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-            <div className="p-5 border-b border-border bg-slate-50/50">
-              <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                <History size={16} className="text-blue-600"/> Credit Limit Request History
-              </h3>
-              <p className="text-[12px] text-slate-500 mt-0.5">Requests raised by staff to increase or decrease this customer's credit limit.</p>
-            </div>
-            <div className="overflow-x-auto overflow-y-auto max-h-[240px] w-full custom-scrollbar">
-              <table className="w-full text-left text-[13px] min-w-[600px]">
-                <thead className="bg-slate-50 border-b border-border text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10 shadow-2xs">
-                  <tr>
-                    <th className="py-2.5 px-4 sm:px-5 font-semibold">Requested By</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right">Current → Change</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold">Reason</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-center">Status</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right w-36">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {limitRequests.length > 0 ? limitRequests.map(req => (
-                    <tr key={req._id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="py-3 px-4 sm:px-5">
-                        <div className="font-semibold text-slate-800">{req.requested_by?.name || "—"}</div>
-                        <div className="text-[11px] text-slate-400">{new Date(req.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
-                      </td>
-                      <td className="py-3 px-3 sm:px-4 text-right">
-                        <span className="text-slate-500">₹{req.current_limit?.toLocaleString()}</span>
-                        <span className="mx-1 text-slate-300">→</span>
-                        <span className={`font-bold ${req.change_type === "DECREASE" ? "text-rose-600" : "text-blue-600"}`}>{req.change_type === "DECREASE" ? "−" : "+"}₹{req.requested_amount?.toLocaleString()}</span>
-                      </td>
-                      <td className="py-3 px-3 sm:px-4 text-slate-600 max-w-xs">{req.reason || "—"}</td>
-                      <td className="py-3 px-3 sm:px-4 text-center">
-                        <span className={`inline-block px-2 py-1 rounded text-[10px] font-bold uppercase border ${REQUEST_STATUS_STYLES[req.status] || "bg-slate-50 text-slate-600 border-slate-200"}`}>
-                          {req.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 sm:px-4 text-right">
-                        {req.status === "PENDING" && hasPermission("APPROVE_CREDIT_LIMIT") ? (
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button onClick={() => handleOpenApproveLimitModal(req)} className="px-2.5 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors flex items-center gap-1">
-                              <CheckCircle2 size={12}/> Approve
-                            </button>
-                            <button onClick={() => handleRejectLimitRequest(req)} className="px-2.5 py-1 text-[11px] font-semibold rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors flex items-center gap-1">
-                              <XCircle size={12}/> Reject
-                            </button>
-                          </div>
-                        ) : req.status === "APPROVED" ? (
-                          <span className="text-[11px] text-slate-400">by {req.approved_by?.name || "—"}</span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  )) : (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-500 text-[13px]">No credit limit requests raised for this customer yet.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-            </>) : null,
-            discounts: seesMoney ? (<>
-          {/* Section: Discount Request History */}
-          <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-            <div className="p-5 border-b border-border bg-slate-50/50">
-              <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                <History size={16} className="text-indigo-600"/> Special Discount Request History
-              </h3>
-              <p className="text-[12px] text-slate-500 mt-0.5">
-                Special product rate requests submitted by Sales & Accounts teams (Floor-price protected).
-              </p>
-            </div>
-            <div className="overflow-x-auto overflow-y-auto max-h-[240px] w-full custom-scrollbar">
-              <table className="w-full text-left text-[13px] min-w-[720px]">
-                <thead className="bg-slate-50 border-b border-border text-[11px] uppercase tracking-wider text-slate-500 sticky top-0 z-10 shadow-2xs">
-                  <tr>
-                    <th className="py-2.5 px-4 sm:px-5 font-semibold">Product</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold">Requested By</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold">Reason / Note</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right">Standard → Requested</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-center">Status</th>
-                    <th className="py-2.5 px-3 sm:px-4 font-semibold text-right w-40">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {discountRequests.length > 0 ? discountRequests.map(req => {
-                    const prod = req.product_id || {};
-                    const requesterName = req.requested_by?.name || req.salesperson_id?.name || "Staff";
-                    const isAccountsReq = req.requested_by_role === "accounts";
-                    
-                    // Approval authorization:
-                    // - PENDING (sales initiated): Both Accounts & Owner can approve
-                    // - PENDING_OWNER (accounts initiated): ONLY Owner can approve
-                    const canApprove = (req.status === "PENDING" && hasPermission("APPROVE_DISCOUNT")) ||
-                                       (req.status === "PENDING_OWNER" && isOwner);
-
-                    return (
-                      <tr key={req._id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-3 px-4 sm:px-5">
-                          <div className="font-semibold text-slate-800">{[prod.brand, prod.index, prod.base, prod.coating].filter(Boolean).join(" ") || "Product"}</div>
-                          <div className="text-[11px] text-slate-400 font-mono">{prod.product_code || "-"}</div>
-                        </td>
-                        <td className="py-3 px-3 sm:px-4">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-medium text-slate-800">{requesterName}</span>
-                            <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded border ${
-                              isAccountsReq 
-                                ? 'bg-purple-50 text-purple-700 border-purple-200' 
-                                : 'bg-sky-50 text-sky-700 border-sky-200'
-                            }`}>
-                              {isAccountsReq ? "Accounts" : "Sales"}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400">{new Date(req.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</div>
-                        </td>
-                        <td className="py-3 px-3 sm:px-4 max-w-[200px]">
-                          <p className="text-[12px] text-slate-600 truncate" title={req.reason || ""}>
-                            {req.reason || <span className="text-slate-400 italic">No note</span>}
-                          </p>
-                        </td>
-                        <td className="py-3 px-3 sm:px-4 text-right">
-                          <span className="text-slate-500">₹{req.standard_tier_price}</span>
-                          <span className="mx-1 text-slate-300">→</span>
-                          <span className="font-bold text-indigo-600">₹{req.requested_price}</span>
-                        </td>
-                        <td className="py-3 px-3 sm:px-4 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${REQUEST_STATUS_STYLES[req.status] || "bg-slate-50 text-slate-600 border-slate-200"}`}>
-                            {req.status === "PENDING_OWNER" ? "Awaiting Owner" : req.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 sm:px-4 text-right">
-                          {canApprove ? (
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button onClick={() => handleApproveDiscountRequest(req)} className="px-2.5 py-1 text-[11px] font-semibold rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors flex items-center gap-1">
-                                <CheckCircle2 size={12}/> Approve
-                              </button>
-                              <button onClick={() => handleRejectDiscountRequest(req)} className="px-2.5 py-1 text-[11px] font-semibold rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors flex items-center gap-1">
-                                <XCircle size={12}/> Reject
-                              </button>
-                            </div>
-                          ) : req.status === "PENDING_OWNER" && isAccounts ? (
-                            <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              Awaiting Owner Sign-Off
-                            </span>
-                          ) : req.status === "APPROVED" ? (
-                            <span className="text-[11px] text-slate-400">by {req.action_by?.name || "—"}</span>
-                          ) : req.status === "REJECTED" ? (
-                            <span className="text-[11px] text-rose-500">Rejected by {req.action_by?.name || "—"}</span>
-                          ) : null}
-                        </td>
-                      </tr>
-                    );
-                  }) : (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500 text-[13px]">No discount requests raised for this customer yet.</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-            </>) : null,
+            // Manual 15: devices per login (approve / sign out / remove), from CustomerDevice.
+            devices: (<ShopDevices c={data} />),
             logins: (<>
           {/* Sub Customers Table (Staff) */}
           <div className="bg-white rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
@@ -1430,21 +923,14 @@ export function CustomerDetails() {
                             const on = own && !shopOff;
                             return <span key={label} className={`px-2 py-1 rounded-md text-[10px] font-semibold border ${on ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>{label}: {on ? "Yes" : shopOff && own ? "No (shop off)" : "No"}</span>;
                           })}
-                          {sub.subcustomer_permissions?.allow_multi_device ? <span className="px-2 py-1 bg-purple-50 text-purple-700 rounded-md text-[10px] font-semibold border border-purple-100">Multi-Device: Yes</span> : null}
                         </div>
                       </td>
                       <td className="py-3 px-5 text-center"><StatusPill status={sub.is_active ? "active" : "frozen"} /></td>
                       <td className="py-3 px-5 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <button onClick={() => setSubDeviceModalSub(sub)} className="p-1.5 text-amber-600 hover:bg-amber-50 rounded transition-colors relative" title="Staff Device Lock & Security">
-                            <MonitorSmartphone size={16} />
-                            {(sub.device_id || sub.web_device_id || (sub.logged_in_devices && sub.logged_in_devices.length > 0)) && (
-                              <span className="absolute top-1 right-1 w-1.5 h-1.5 bg-amber-500 rounded-full" />
-                            )}
-                          </button>
                           {isOwnerUser && <>
                           <button onClick={() => {
-                            setTransferData({ subId: sub.id, newParentId: "" });
+                            setTransferData({ subId: sub.id, newParentId: "" }); setTransferShop(null);
                             setShowTransferModal(true);
                           }} className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded transition-colors" title="Transfer to another Shop">
                             <ArrowRightLeft size={16} />
@@ -1705,13 +1191,6 @@ export function CustomerDetails() {
                       <div className="text-[11px] text-slate-500 font-medium">Can view the live available stock quantities for products.</div>
                     </div>
                   </label>
-                  <label className="flex items-start gap-3 cursor-pointer p-3 border border-slate-100 rounded-lg hover:bg-slate-50 transition-colors">
-                    <input type="checkbox" checked={subForm.allow_multi_device || false} onChange={e=>setSubForm({...subForm, allow_multi_device: e.target.checked})} className="mt-0.5 rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4" />
-                    <div>
-                      <div className="text-[13px] font-bold text-slate-800">Allow Multi-Device Login</div>
-                      <div className="text-[11px] text-slate-500 font-medium">Permit this staff member to log in from multiple smartphones simultaneously.</div>
-                    </div>
-                  </label>
                 </div>
               </div>
 
@@ -1740,14 +1219,12 @@ export function CustomerDetails() {
               </p>
               <div>
                 <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">Select New Target Shop <span className="text-red-500">*</span></label>
-                {/* Shops are searched on the server (not all loaded at once), in your business only. */}
-                <input value={transferSearch} onChange={e => setTransferSearch(e.target.value)} placeholder="Find the shop by name, city or phone" className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] mb-2 focus:outline-none focus:border-indigo-500" />
-                <select required value={transferData.newParentId} onChange={e=>setTransferData({...transferData, newParentId: e.target.value})} className="w-full border border-slate-200 px-3 py-2.5 rounded-lg text-[13px] focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-shadow bg-white cursor-pointer">
-                  <option value="" disabled>-- Select a Shop to Transfer to --</option>
-                  {allCustomers.map(c => (
-                    <option key={c.id} value={c.id}>{c.company_name || c.name}{c.city ? ` · ${c.city}` : ""}{c.customer_code ? ` · ${c.customer_code}` : ""}</option>
-                  ))}
-                </select>
+                {/* Approved shops only, 10 at a time, searched on the server, in your business only. */}
+                <CustomerPicker
+                  value={transferShop}
+                  params={{ kind: "direct", exclude: [id] }}
+                  onChange={(c) => { setTransferShop(c); setTransferData({ ...transferData, newParentId: c?._id || "" }); }}
+                />
               </div>
               <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2 mt-2">
                 <button type="button" onClick={() => setShowTransferModal(false)} className="w-full sm:w-auto h-9 px-4 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors">Cancel</button>
@@ -1860,6 +1337,13 @@ export function CustomerDetails() {
       )}
 
       {/* Add CRM Note (Visit / Call Log) Modal */}
+      {calling && (
+        <CallWindow
+          customerId={id}
+          onClose={() => setCalling(false)}
+          onSaved={() => { setOverviewKey((k) => k + 1); setNotesKey((k) => k + 1); fetchNotes(); }}
+        />
+      )}
       {showNoteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm my-4 sm:my-8 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
@@ -1931,279 +1415,6 @@ export function CustomerDetails() {
       )}
 
       {/* Sub-Customer Bound Devices & Reset Modal */}
-      {subDeviceModalSub && (() => {
-        const isMulti = !!(subDeviceModalSub.allow_multi_device || subDeviceModalSub.subcustomer_permissions?.allow_multi_device);
-        const subId = subDeviceModalSub.id || subDeviceModalSub._id;
-        const loggedDevices = subDeviceModalSub.logged_in_devices || [];
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg my-4 sm:my-8 overflow-hidden animate-in fade-in zoom-in-95 duration-200 border border-slate-100">
-              {/* Modal Header */}
-              <div className="px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-amber-50/70 via-slate-50 to-white flex justify-between items-center">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-sm">
-                    <MonitorSmartphone size={18} />
-                  </div>
-                  <div>
-                    <h2 className="text-[15px] font-bold text-slate-900 leading-tight">Staff Device Security</h2>
-                    <p className="text-[12px] text-slate-500 font-medium">{subDeviceModalSub.name} ({subDeviceModalSub.phone})</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {hasPermission("EDIT_CUSTOMER") && (
-                    <div className="flex items-center gap-2 mr-2">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        isMulti
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-100 text-slate-600 border-slate-200"
-                      }`}>
-                        {isMulti ? "Multi-Device ON" : "1-Device Lock"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSubMultiDevice(subId, !isMulti)}
-                        disabled={actionLoading === "sub-toggle-multi-device"}
-                        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
-                          isMulti ? "bg-emerald-600" : "bg-slate-300"
-                        }`}
-                        title={isMulti ? "Disable Multi-Device" : "Enable Multi-Device"}
-                      >
-                        {actionLoading === "sub-toggle-multi-device" ? (
-                          <Loader2 size={10} className="animate-spin text-white mx-auto" />
-                        ) : (
-                          <span
-                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                              isMulti ? "translate-x-4" : "translate-x-1"
-                            }`}
-                          />
-                        )}
-                      </button>
-                    </div>
-                  )}
-                  <button 
-                    onClick={() => setSubDeviceModalSub(null)} 
-                    className="text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 p-1.5 rounded-xl transition-colors"
-                  >
-                    <X size={16}/>
-                  </button>
-                </div>
-              </div>
-
-              {/* Modal Body */}
-              <div className="p-5 space-y-4">
-                {isMulti ? (
-                  <div>
-                    <div className="flex items-center justify-between mb-2.5">
-                      <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                        Active Logged-In Devices ({loggedDevices.length || (subDeviceModalSub.device_id || subDeviceModalSub.web_device_id ? 1 : 0)})
-                      </span>
-                      {(loggedDevices.length > 0 || subDeviceModalSub.device_id || subDeviceModalSub.web_device_id) && (
-                        <button
-                          onClick={() => handleResetSubDevice(subId, null)}
-                          disabled={actionLoading === "sub-device-all"}
-                          className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 cursor-pointer"
-                        >
-                          Reset All Devices
-                        </button>
-                      )}
-                    </div>
-
-                    {loggedDevices.length > 0 ? (
-                      <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                        {loggedDevices.map((dev, idx) => (
-                          <div
-                            key={dev.device_id || idx}
-                            className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-start justify-between gap-3"
-                          >
-                            <div className="flex items-start gap-2.5 min-w-0">
-                              <div className="mt-0.5 p-1.5 rounded-md bg-white border border-slate-200 text-slate-600 shrink-0">
-                                {dev.platform === "web" ? <Globe size={15} className="text-blue-600" /> : <Smartphone size={15} className="text-amber-600" />}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2">
-                                  <span className="font-semibold text-slate-800 text-[13px] truncate">
-                                    {dev.device_name || (dev.platform === "web" ? "Web Browser" : "Mobile App")}
-                                  </span>
-                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold uppercase bg-slate-200/70 text-slate-700">
-                                    {dev.platform || "app"}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-slate-400 font-mono truncate select-all mt-0.5" title={dev.device_id}>
-                                  ID: {dev.device_id}
-                                </p>
-                                {dev.logged_in_at && (
-                                  <p className="text-[10px] text-slate-400 mt-0.5">
-                                    Logged in: {new Date(dev.logged_in_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => handleResetSubDevice(subId, null, dev.device_id)}
-                              disabled={actionLoading === `sub-device-${dev.device_id}`}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer shrink-0"
-                              title="Revoke / Logout this device"
-                            >
-                              {actionLoading === `sub-device-${dev.device_id}` ? (
-                                <Loader2 size={14} className="animate-spin" />
-                              ) : (
-                                <Trash2 size={14} />
-                              )}
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (subDeviceModalSub.device_id || subDeviceModalSub.web_device_id) ? (
-                      <div className="space-y-2">
-                        {subDeviceModalSub.device_id && (
-                          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-center justify-between">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Smartphone size={15} className="text-amber-600 shrink-0" />
-                              <div className="min-w-0">
-                                <p className="text-[12px] font-semibold text-slate-800 truncate">{subDeviceModalSub.device_name || "Mobile App"}</p>
-                                <p className="text-[11px] text-slate-400 font-mono truncate select-all">ID: {subDeviceModalSub.device_id}</p>
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => handleResetSubDevice(subId, "app")}
-                              disabled={actionLoading === "sub-device-app"}
-                              className="text-[11px] font-semibold text-amber-700 hover:text-amber-900 cursor-pointer"
-                            >
-                              Reset
-                            </button>
-                          </div>
-                        )}
-                        {subDeviceModalSub.web_device_id && (
-                          <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/50 flex items-center justify-between">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Globe size={15} className="text-blue-600 shrink-0" />
-                              <div className="min-w-0">
-                                <p className="text-[12px] font-semibold text-slate-800 truncate">{subDeviceModalSub.web_device_name || "Web Browser"}</p>
-                                <p className="text-[11px] text-slate-400 font-mono truncate select-all">ID: {subDeviceModalSub.web_device_id}</p>
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => handleResetSubDevice(subId, "web")}
-                              disabled={actionLoading === "sub-device-web"}
-                              className="text-[11px] font-semibold text-blue-700 hover:text-blue-900 cursor-pointer"
-                            >
-                              Reset
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 text-center">
-                        <Smartphone size={22} className="mx-auto text-slate-400 mb-1" />
-                        <p className="text-[12px] text-slate-600 font-medium">No active devices currently logged in under this staff account.</p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">Multi-device login is enabled. Any phone or browser logging in will be listed here.</p>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {/* Mobile App Device Card */}
-                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white transition-colors">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2 text-[12px] font-bold text-slate-700 uppercase tracking-wider">
-                          <Smartphone size={15} className="text-amber-600" /> Mobile App Device
-                        </div>
-                        {subDeviceModalSub.device_id ? (
-                          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-semibold flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Bound
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 bg-slate-100 text-slate-500 border border-slate-200 rounded-full text-[10px] font-medium">
-                            Not Bound
-                          </span>
-                        )}
-                      </div>
-                      <div className="mb-3">
-                        <p className="text-[13px] font-semibold text-slate-800">
-                          {subDeviceModalSub.device_name || (subDeviceModalSub.device_id ? "Active Mobile App" : <span className="text-slate-400 font-normal italic">No mobile app bound</span>)}
-                        </p>
-                        {subDeviceModalSub.device_id && (
-                          <p className="text-[11px] text-slate-500 font-mono bg-white px-2 py-1 rounded border border-slate-200 mt-1 truncate select-all">
-                            {subDeviceModalSub.device_id}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleResetSubDevice(subId, "app")}
-                        disabled={!subDeviceModalSub.device_id || actionLoading === "sub-device-app"}
-                        className="w-full h-8 flex items-center justify-center gap-1.5 text-[12px] font-semibold text-amber-700 bg-amber-100 hover:bg-amber-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
-                      >
-                        {actionLoading === "sub-device-app" ? <Loader2 size={13} className="animate-spin" /> : "Reset Mobile Device Lock"}
-                      </button>
-                    </div>
-
-                    {/* Web Browser Device Card */}
-                    <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-white transition-colors">
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2 text-[12px] font-bold text-slate-700 uppercase tracking-wider">
-                          <Globe size={15} className="text-blue-600" /> Web Browser Device
-                        </div>
-                        {subDeviceModalSub.web_device_id ? (
-                          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-semibold flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Bound
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 bg-slate-100 text-slate-500 border border-slate-200 rounded-full text-[10px] font-medium">
-                            Not Bound
-                          </span>
-                        )}
-                      </div>
-                      <div className="mb-3">
-                        <p className="text-[13px] font-semibold text-slate-800">
-                          {subDeviceModalSub.web_device_name || (subDeviceModalSub.web_device_id ? "Active Web Browser" : <span className="text-slate-400 font-normal italic">No web browser bound</span>)}
-                        </p>
-                        {subDeviceModalSub.web_device_id && (
-                          <p className="text-[11px] text-slate-500 font-mono bg-white px-2 py-1 rounded border border-slate-200 mt-1 truncate select-all">
-                            {subDeviceModalSub.web_device_id}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleResetSubDevice(subId, "web")}
-                        disabled={!subDeviceModalSub.web_device_id || actionLoading === "sub-device-web"}
-                        className="w-full h-8 flex items-center justify-center gap-1.5 text-[12px] font-semibold text-blue-700 bg-blue-100 hover:bg-blue-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
-                      >
-                        {actionLoading === "sub-device-web" ? <Loader2 size={13} className="animate-spin" /> : "Reset Web Browser Lock"}
-                      </button>
-                    </div>
-
-                    {/* Reset Both Shortcut */}
-                    {(subDeviceModalSub.device_id || subDeviceModalSub.web_device_id) && (
-                      <button
-                        type="button"
-                        onClick={() => handleResetSubDevice(subId, null)}
-                        disabled={actionLoading === "sub-device-all"}
-                        className="w-full h-8 flex items-center justify-center gap-1.5 text-[12px] font-medium text-rose-700 hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors"
-                      >
-                        {actionLoading === "sub-device-all" ? <Loader2 size={13} className="animate-spin" /> : "Reset All Devices (Both App & Web)"}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Modal Footer */}
-              <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setSubDeviceModalSub(null)}
-                  className="h-8 px-4 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
 
       {confirmDialog}
     </div>

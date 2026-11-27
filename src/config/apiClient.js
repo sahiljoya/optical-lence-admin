@@ -199,8 +199,9 @@ export const downloadFileAuth = async (url, defaultFilename = "download.xlsx") =
       responseType: "blob",
     });
 
+    // The file's own type (Excel exports, PDF credit notes); Excel when the server does not say.
     const blob = new Blob([response.data], {
-      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      type: response.headers["content-type"] || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
     const downloadUrl = window.URL.createObjectURL(blob);
     const link = document.createElement("a");

@@ -9,6 +9,7 @@ import { calendarService } from "@/services/calendarService";
 import { notify } from "@/lib/notify";
 import { roleLabel } from "@/lib/roles";
 import { useConfirm } from "@/hooks/useConfirm";
+import { CallWindow } from "@/components/customers/CallWindow";
 
 const DAY = 24 * 60 * 60 * 1000;
 const IST = 330 * 60 * 1000;
@@ -48,7 +49,7 @@ function Chip({ e, onClick }) {
   );
 }
 
-function Item({ e, onDone, onDelete, busy }) {
+function Item({ e, onDone, onDelete, onCall, busy }) {
   const k = KIND[e.kind] || KIND.own;
   const Icon = k.icon;
   return (
@@ -63,6 +64,9 @@ function Item({ e, onDone, onDelete, busy }) {
         </div>
       </div>
       <div className="flex gap-1.5 shrink-0 flex-wrap justify-end">
+        {e.call && e.customer && onCall && (
+          <button type="button" onClick={() => onCall(e)} className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-semibold hover:bg-blue-700 cursor-pointer inline-flex items-center gap-1"><Phone size={13} /> Call</button>
+        )}
         {e.customer && (
           <Link to="/customer/$id" params={{ id: String(e.customer._id) }} className="h-8 px-3 inline-flex items-center rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50">Open shop</Link>
         )}
@@ -209,6 +213,7 @@ export function MyCalendar() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
   const [adding, setAdding] = useState(null); // date (YYYY-MM-DD) of the Add event window
+  const [calling, setCalling] = useState(null); // shop id of the call window (manual 13)
   const listRef = useRef(null);
 
   useEffect(() => { calendarService.people().then((r) => setPeople(r.data || [])).catch(() => setPeople([])); }, []);
@@ -276,7 +281,7 @@ export function MyCalendar() {
   const title = view === "month" ? `${MONTHS[range.month]} ${range.year}` : view === "week" ? `Week of ${fmt(range.from, { day: "numeric", month: "short" })}` : "Next 30 days";
   const u = data?.user;
   const summary = data?.summary || { today: 0, overdue: 0, week: 0 };
-  const itemProps = { onDone: toggleDone, onDelete: remove };
+  const itemProps = { onDone: toggleDone, onDelete: remove, onCall: (e) => setCalling(String(e.customer._id)) };
 
   return (
     <div className="flex flex-col gap-4">
@@ -285,7 +290,7 @@ export function MyCalendar() {
           <h1 className="text-[22px] font-bold text-slate-900">{!u || u.self ? "My Calendar" : `${u.name}’s calendar`}</h1>
           <p className="text-[13px] text-slate-500 max-w-2xl">
             Fills itself from your work{u?.role === "purchase" ? ": purchase orders on the way" : ""}. Add your own events too.
-            Calls, promises to pay, grievances, follow-ups, repeat orders and cheques join as those screens are built. Payment plans and reminders come from Billing › Payment reminders.
+            Calls, promises to pay, grievances and usual follow-ups come from the call log (press Call on one to log the call). Payment plans and reminders come from Billing › Payment reminders. Repeat orders and cheques join with their screens.
           </p>
         </div>
         <button type="button" onClick={() => setAdding(isoOf(view === "month" ? selected : today))} className="vw-btn-primary h-10 px-4 inline-flex items-center gap-1.5 text-[13px] self-start"><Plus size={16} /> Add event</button>
@@ -444,6 +449,7 @@ export function MyCalendar() {
           }}
         />
       )}
+      {calling && <CallWindow customerId={calling} onClose={() => setCalling(null)} onSaved={() => load()} />}
       {confirmDialog}
     </div>
   );

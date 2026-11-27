@@ -13,13 +13,17 @@ import { Route as AdminRouteImport } from './routes/_admin'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AdminIndexRouteImport } from './routes/_admin.index'
 import { Route as AdminAgingStockRouteImport } from './routes/_admin.aging-stock'
+import { Route as AdminApprovalsRouteImport } from './routes/_admin.approvals'
 import { Route as AdminBillingRouteImport } from './routes/_admin.billing'
 import { Route as AdminCalendarRouteImport } from './routes/_admin.calendar'
+import { Route as AdminCityExclusivesRouteImport } from './routes/_admin.city-exclusives'
 import { Route as AdminCourierReconciliationRouteImport } from './routes/_admin.courier-reconciliation'
 import { Route as AdminCustomerOnboardRouteImport } from './routes/_admin.customer-onboard'
 import { Route as AdminCustomersRouteImport } from './routes/_admin.customers'
+import { Route as AdminDevicesRouteImport } from './routes/_admin.devices'
 import { Route as AdminDispatchRouteImport } from './routes/_admin.dispatch'
 import { Route as AdminFindMyLensRouteImport } from './routes/_admin.find-my-lens'
+import { Route as AdminFollowupsRouteImport } from './routes/_admin.followups'
 import { Route as AdminLogsRouteImport } from './routes/_admin.logs'
 import { Route as AdminMediaRouteImport } from './routes/_admin.media'
 import { Route as AdminOrdersRouteImport } from './routes/_admin.orders'
@@ -29,6 +33,7 @@ import { Route as AdminProductsRouteImport } from './routes/_admin.products'
 import { Route as AdminReplenishmentRouteImport } from './routes/_admin.replenishment'
 import { Route as AdminReturnsRouteImport } from './routes/_admin.returns'
 import { Route as AdminReviewQueueRouteImport } from './routes/_admin.review-queue'
+import { Route as AdminRxRequestsRouteImport } from './routes/_admin.rx-requests'
 import { Route as AdminSettingsRouteImport } from './routes/_admin.settings'
 import { Route as AdminSupportRouteImport } from './routes/_admin.support'
 import { Route as AdminTasksRouteImport } from './routes/_admin.tasks'
@@ -72,6 +77,11 @@ const AdminAgingStockRoute = AdminAgingStockRouteImport.update({
   path: '/aging-stock',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminApprovalsRoute = AdminApprovalsRouteImport.update({
+  id: '/approvals',
+  path: '/approvals',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminBillingRoute = AdminBillingRouteImport.update({
   id: '/billing',
   path: '/billing',
@@ -80,6 +90,11 @@ const AdminBillingRoute = AdminBillingRouteImport.update({
 const AdminCalendarRoute = AdminCalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCityExclusivesRoute = AdminCityExclusivesRouteImport.update({
+  id: '/city-exclusives',
+  path: '/city-exclusives',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminCourierReconciliationRoute =
@@ -98,6 +113,11 @@ const AdminCustomersRoute = AdminCustomersRouteImport.update({
   path: '/customers',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminDevicesRoute = AdminDevicesRouteImport.update({
+  id: '/devices',
+  path: '/devices',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminDispatchRoute = AdminDispatchRouteImport.update({
   id: '/dispatch',
   path: '/dispatch',
@@ -106,6 +126,11 @@ const AdminDispatchRoute = AdminDispatchRouteImport.update({
 const AdminFindMyLensRoute = AdminFindMyLensRouteImport.update({
   id: '/find-my-lens',
   path: '/find-my-lens',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminFollowupsRoute = AdminFollowupsRouteImport.update({
+  id: '/followups',
+  path: '/followups',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminLogsRoute = AdminLogsRouteImport.update({
@@ -151,6 +176,11 @@ const AdminReturnsRoute = AdminReturnsRouteImport.update({
 const AdminReviewQueueRoute = AdminReviewQueueRouteImport.update({
   id: '/review-queue',
   path: '/review-queue',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminRxRequestsRoute = AdminRxRequestsRouteImport.update({
+  id: '/rx-requests',
+  path: '/rx-requests',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
@@ -281,13 +311,17 @@ export interface FileRoutesByFullPath {
   '/': typeof AdminIndexRoute
   '/login': typeof LoginRoute
   '/aging-stock': typeof AdminAgingStockRoute
+  '/approvals': typeof AdminApprovalsRoute
   '/billing': typeof AdminBillingRoute
   '/calendar': typeof AdminCalendarRoute
+  '/city-exclusives': typeof AdminCityExclusivesRoute
   '/courier-reconciliation': typeof AdminCourierReconciliationRoute
   '/customer-onboard': typeof AdminCustomerOnboardRoute
   '/customers': typeof AdminCustomersRoute
+  '/devices': typeof AdminDevicesRoute
   '/dispatch': typeof AdminDispatchRoute
   '/find-my-lens': typeof AdminFindMyLensRoute
+  '/followups': typeof AdminFollowupsRoute
   '/logs': typeof AdminLogsRoute
   '/media': typeof AdminMediaRoute
   '/orders': typeof AdminOrdersRoute
@@ -297,6 +331,7 @@ export interface FileRoutesByFullPath {
   '/replenishment': typeof AdminReplenishmentRoute
   '/returns': typeof AdminReturnsRoute
   '/review-queue': typeof AdminReviewQueueRoute
+  '/rx-requests': typeof AdminRxRequestsRoute
   '/settings': typeof AdminSettingsRoute
   '/support': typeof AdminSupportRoute
   '/tasks': typeof AdminTasksRoute
@@ -324,13 +359,17 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/aging-stock': typeof AdminAgingStockRoute
+  '/approvals': typeof AdminApprovalsRoute
   '/billing': typeof AdminBillingRoute
   '/calendar': typeof AdminCalendarRoute
+  '/city-exclusives': typeof AdminCityExclusivesRoute
   '/courier-reconciliation': typeof AdminCourierReconciliationRoute
   '/customer-onboard': typeof AdminCustomerOnboardRoute
   '/customers': typeof AdminCustomersRoute
+  '/devices': typeof AdminDevicesRoute
   '/dispatch': typeof AdminDispatchRoute
   '/find-my-lens': typeof AdminFindMyLensRoute
+  '/followups': typeof AdminFollowupsRoute
   '/logs': typeof AdminLogsRoute
   '/media': typeof AdminMediaRoute
   '/orders': typeof AdminOrdersRoute
@@ -340,6 +379,7 @@ export interface FileRoutesByTo {
   '/replenishment': typeof AdminReplenishmentRoute
   '/returns': typeof AdminReturnsRoute
   '/review-queue': typeof AdminReviewQueueRoute
+  '/rx-requests': typeof AdminRxRequestsRoute
   '/settings': typeof AdminSettingsRoute
   '/support': typeof AdminSupportRoute
   '/tasks': typeof AdminTasksRoute
@@ -370,13 +410,17 @@ export interface FileRoutesById {
   '/_admin': typeof AdminRouteWithChildren
   '/login': typeof LoginRoute
   '/_admin/aging-stock': typeof AdminAgingStockRoute
+  '/_admin/approvals': typeof AdminApprovalsRoute
   '/_admin/billing': typeof AdminBillingRoute
   '/_admin/calendar': typeof AdminCalendarRoute
+  '/_admin/city-exclusives': typeof AdminCityExclusivesRoute
   '/_admin/courier-reconciliation': typeof AdminCourierReconciliationRoute
   '/_admin/customer-onboard': typeof AdminCustomerOnboardRoute
   '/_admin/customers': typeof AdminCustomersRoute
+  '/_admin/devices': typeof AdminDevicesRoute
   '/_admin/dispatch': typeof AdminDispatchRoute
   '/_admin/find-my-lens': typeof AdminFindMyLensRoute
+  '/_admin/followups': typeof AdminFollowupsRoute
   '/_admin/logs': typeof AdminLogsRoute
   '/_admin/media': typeof AdminMediaRoute
   '/_admin/orders': typeof AdminOrdersRoute
@@ -386,6 +430,7 @@ export interface FileRoutesById {
   '/_admin/replenishment': typeof AdminReplenishmentRoute
   '/_admin/returns': typeof AdminReturnsRoute
   '/_admin/review-queue': typeof AdminReviewQueueRoute
+  '/_admin/rx-requests': typeof AdminRxRequestsRoute
   '/_admin/settings': typeof AdminSettingsRoute
   '/_admin/support': typeof AdminSupportRoute
   '/_admin/tasks': typeof AdminTasksRoute
@@ -417,13 +462,17 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/aging-stock'
+    | '/approvals'
     | '/billing'
     | '/calendar'
+    | '/city-exclusives'
     | '/courier-reconciliation'
     | '/customer-onboard'
     | '/customers'
+    | '/devices'
     | '/dispatch'
     | '/find-my-lens'
+    | '/followups'
     | '/logs'
     | '/media'
     | '/orders'
@@ -433,6 +482,7 @@ export interface FileRouteTypes {
     | '/replenishment'
     | '/returns'
     | '/review-queue'
+    | '/rx-requests'
     | '/settings'
     | '/support'
     | '/tasks'
@@ -460,13 +510,17 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/aging-stock'
+    | '/approvals'
     | '/billing'
     | '/calendar'
+    | '/city-exclusives'
     | '/courier-reconciliation'
     | '/customer-onboard'
     | '/customers'
+    | '/devices'
     | '/dispatch'
     | '/find-my-lens'
+    | '/followups'
     | '/logs'
     | '/media'
     | '/orders'
@@ -476,6 +530,7 @@ export interface FileRouteTypes {
     | '/replenishment'
     | '/returns'
     | '/review-queue'
+    | '/rx-requests'
     | '/settings'
     | '/support'
     | '/tasks'
@@ -505,13 +560,17 @@ export interface FileRouteTypes {
     | '/_admin'
     | '/login'
     | '/_admin/aging-stock'
+    | '/_admin/approvals'
     | '/_admin/billing'
     | '/_admin/calendar'
+    | '/_admin/city-exclusives'
     | '/_admin/courier-reconciliation'
     | '/_admin/customer-onboard'
     | '/_admin/customers'
+    | '/_admin/devices'
     | '/_admin/dispatch'
     | '/_admin/find-my-lens'
+    | '/_admin/followups'
     | '/_admin/logs'
     | '/_admin/media'
     | '/_admin/orders'
@@ -521,6 +580,7 @@ export interface FileRouteTypes {
     | '/_admin/replenishment'
     | '/_admin/returns'
     | '/_admin/review-queue'
+    | '/_admin/rx-requests'
     | '/_admin/settings'
     | '/_admin/support'
     | '/_admin/tasks'
@@ -582,6 +642,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminAgingStockRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/approvals': {
+      id: '/_admin/approvals'
+      path: '/approvals'
+      fullPath: '/approvals'
+      preLoaderRoute: typeof AdminApprovalsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/billing': {
       id: '/_admin/billing'
       path: '/billing'
@@ -594,6 +661,13 @@ declare module '@tanstack/react-router' {
       path: '/calendar'
       fullPath: '/calendar'
       preLoaderRoute: typeof AdminCalendarRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/city-exclusives': {
+      id: '/_admin/city-exclusives'
+      path: '/city-exclusives'
+      fullPath: '/city-exclusives'
+      preLoaderRoute: typeof AdminCityExclusivesRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/courier-reconciliation': {
@@ -617,6 +691,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminCustomersRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/devices': {
+      id: '/_admin/devices'
+      path: '/devices'
+      fullPath: '/devices'
+      preLoaderRoute: typeof AdminDevicesRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/dispatch': {
       id: '/_admin/dispatch'
       path: '/dispatch'
@@ -629,6 +710,13 @@ declare module '@tanstack/react-router' {
       path: '/find-my-lens'
       fullPath: '/find-my-lens'
       preLoaderRoute: typeof AdminFindMyLensRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/followups': {
+      id: '/_admin/followups'
+      path: '/followups'
+      fullPath: '/followups'
+      preLoaderRoute: typeof AdminFollowupsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/logs': {
@@ -692,6 +780,13 @@ declare module '@tanstack/react-router' {
       path: '/review-queue'
       fullPath: '/review-queue'
       preLoaderRoute: typeof AdminReviewQueueRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/rx-requests': {
+      id: '/_admin/rx-requests'
+      path: '/rx-requests'
+      fullPath: '/rx-requests'
+      preLoaderRoute: typeof AdminRxRequestsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/settings': {
@@ -860,13 +955,17 @@ declare module '@tanstack/react-router' {
 
 interface AdminRouteChildren {
   AdminAgingStockRoute: typeof AdminAgingStockRoute
+  AdminApprovalsRoute: typeof AdminApprovalsRoute
   AdminBillingRoute: typeof AdminBillingRoute
   AdminCalendarRoute: typeof AdminCalendarRoute
+  AdminCityExclusivesRoute: typeof AdminCityExclusivesRoute
   AdminCourierReconciliationRoute: typeof AdminCourierReconciliationRoute
   AdminCustomerOnboardRoute: typeof AdminCustomerOnboardRoute
   AdminCustomersRoute: typeof AdminCustomersRoute
+  AdminDevicesRoute: typeof AdminDevicesRoute
   AdminDispatchRoute: typeof AdminDispatchRoute
   AdminFindMyLensRoute: typeof AdminFindMyLensRoute
+  AdminFollowupsRoute: typeof AdminFollowupsRoute
   AdminLogsRoute: typeof AdminLogsRoute
   AdminMediaRoute: typeof AdminMediaRoute
   AdminOrdersRoute: typeof AdminOrdersRoute
@@ -876,6 +975,7 @@ interface AdminRouteChildren {
   AdminReplenishmentRoute: typeof AdminReplenishmentRoute
   AdminReturnsRoute: typeof AdminReturnsRoute
   AdminReviewQueueRoute: typeof AdminReviewQueueRoute
+  AdminRxRequestsRoute: typeof AdminRxRequestsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminSupportRoute: typeof AdminSupportRoute
   AdminTasksRoute: typeof AdminTasksRoute
@@ -904,13 +1004,17 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAgingStockRoute: AdminAgingStockRoute,
+  AdminApprovalsRoute: AdminApprovalsRoute,
   AdminBillingRoute: AdminBillingRoute,
   AdminCalendarRoute: AdminCalendarRoute,
+  AdminCityExclusivesRoute: AdminCityExclusivesRoute,
   AdminCourierReconciliationRoute: AdminCourierReconciliationRoute,
   AdminCustomerOnboardRoute: AdminCustomerOnboardRoute,
   AdminCustomersRoute: AdminCustomersRoute,
+  AdminDevicesRoute: AdminDevicesRoute,
   AdminDispatchRoute: AdminDispatchRoute,
   AdminFindMyLensRoute: AdminFindMyLensRoute,
+  AdminFollowupsRoute: AdminFollowupsRoute,
   AdminLogsRoute: AdminLogsRoute,
   AdminMediaRoute: AdminMediaRoute,
   AdminOrdersRoute: AdminOrdersRoute,
@@ -920,6 +1024,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminReplenishmentRoute: AdminReplenishmentRoute,
   AdminReturnsRoute: AdminReturnsRoute,
   AdminReviewQueueRoute: AdminReviewQueueRoute,
+  AdminRxRequestsRoute: AdminRxRequestsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminSupportRoute: AdminSupportRoute,
   AdminTasksRoute: AdminTasksRoute,

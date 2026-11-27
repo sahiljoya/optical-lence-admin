@@ -294,7 +294,11 @@ export function PickList() {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
-                      {(item.box_locations || []).length === 0 ? (
+                      {item.is_rx ? (
+                        <span className="text-[12px] text-purple-700 font-semibold">
+                          From the Lab · {({ waiting: "not sent yet", sent: "at the lab", received: "back, to repackage", repackaged: "repackaged, ready" })[item.lab_status] || "made to order"}{item.eye ? ` · ${item.eye === "R" ? "right" : "left"} eye` : ""}
+                        </span>
+                      ) : (item.box_locations || []).length === 0 ? (
                         <span className="text-[12px] text-rose-500 font-medium flex items-center gap-1">
                           <AlertCircle size={13} /> No box allocated — stock not reserved.
                         </span>

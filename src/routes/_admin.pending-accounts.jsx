@@ -1,13 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { PendingAccounts } from "@/pages/customers/PendingAccounts";
-import { requirePermission } from "@/lib/permissions";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
+// The old Pending Approvals page is now Customers › Approvals (manual 12, decision 7A).
 export const Route = createFileRoute("/_admin/pending-accounts")({
-  beforeLoad: requirePermission("APPROVE_CUSTOMER"),
-  head: () => ({
-    meta: [
-      { title: "Pending Accounts — VOC ERP" },
-    ]
-  }),
-  component: PendingAccounts,
+  beforeLoad: () => {
+    throw redirect({ to: "/approvals", search: { tab: "shop" } });
+  },
 });

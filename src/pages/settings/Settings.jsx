@@ -8,6 +8,7 @@ import { courierService } from "@/services/courierService";
 import { AddCourierModal } from "@/components/settings/AddCourierModal";
 import { StockRulesCard } from "@/components/settings/StockRulesCard";
 import { PeopleRulesCard } from "@/components/settings/PeopleRulesCard";
+import { OrderRulesCard } from "@/components/settings/OrderRulesCard";
 import { roleLabel } from "@/lib/terms";
 import "@/styles/veriwide.css";
 import { useConfirm } from "@/hooks/useConfirm";
@@ -834,6 +835,7 @@ export function Settings() {
 
             {/* Who sees which customers */}
             <PeopleRulesCard />
+            <OrderRulesCard />
 
             {/* Courier Companies Card */}
             <div className="vw-card overflow-hidden h-fit">

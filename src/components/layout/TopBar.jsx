@@ -18,10 +18,15 @@ export const TEXT_SIZES = ["Normal", "Large", "Extra large"];
 const notifTargetPath = (n) => {
   switch (n.entity_type) {
     case "Customer":
+      if (n.type === "CUSTOMER_PENDING_APPROVAL" || n.type === "CUSTOMER_AWAITING_OWNER") return "/approvals?tab=shop";
       return n.entity_id ? `/customer/${n.entity_id}` : null;
     case "CreditLimitRequest":
-      return "/billing";
+    case "DiscountRequest":
+      return "/approvals?tab=credit";
+    case "SuperMasterChange":
+      return "/approvals?tab=sm";
     case "Order":
+      if (n.type === "ORDER_OVER_LIMIT") return "/approvals?tab=over";
       return n.entity_id ? `/orders/${n.entity_id}` : "/orders";
     case "SupportTicket":
       return "/support";
@@ -176,7 +181,10 @@ export function TopBar({ onMenu, menuHidden = false, textSize = 0, onTextSize })
     }
     const path = notifTargetPath(n);
     setShowNotifDropdown(false);
-    if (path) navigate({ to: path });
+    if (path) {
+      const [to, qs] = path.split("?");
+      navigate({ to, ...(qs ? { search: Object.fromEntries(new URLSearchParams(qs)) } : {}) });
+    }
   };
 
   const handleMarkAllRead = async () => {

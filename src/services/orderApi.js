@@ -1,6 +1,13 @@
 import { makeRequestAuth } from "@/config/apiClient";
 
 export const orderApi = {
+  // RX (made at the lab)
+  findRx: (params) => makeRequestAuth("get", "/admin/rx/find", params),
+  rxLabStep: (orderId, data) => makeRequestAuth("post", `/admin/order/${orderId}/rx-lab`, data),
+  getRxRequests: (params = {}) => makeRequestAuth("get", "/admin/rx-requests", params),
+  quoteRxRequest: (id, data) => makeRequestAuth("post", `/admin/rx-requests/${id}/quote`, data),
+  closeRxRequest: (id, reason) => makeRequestAuth("post", `/admin/rx-requests/${id}/close`, { reason }),
+  orderRxRequest: (id, data) => makeRequestAuth("post", `/admin/rx-requests/${id}/order`, data),
   getPickQueue: () => makeRequestAuth("get", "/admin/order/pick-queue"),
   getDispatchQueue: () => makeRequestAuth("get", "/admin/order/dispatch-queue"),
   getPickList: (id) => makeRequestAuth("get", `/admin/order/${id}/pick-list`),
@@ -18,7 +25,13 @@ export const orderApi = {
     }),
   confirmOrder: (orderId, allowPartial) => makeRequestAuth("post", "/admin/order/confirm", { orderId, allowPartial }),
   holdOrder: (orderId) => makeRequestAuth("post", "/admin/order/hold", { orderId }),
-  cancelOrder: (orderId) => makeRequestAuth("post", "/admin/order/cancel", { orderId }),
+  cancelOrder: (orderId, reason, note) => makeRequestAuth("post", "/admin/order/cancel", { orderId, reason, note }),
+  // Order page (manual 17.1)
+  getOrderPage: (id) => makeRequestAuth("get", `/admin/order/${id}/page`),
+  reduceLine: (id, itemId, keep) => makeRequestAuth("post", `/admin/order/${id}/line`, { item_id: itemId, keep }),
+  shortAtPick: (id, itemId, short) => makeRequestAuth("post", `/admin/order/${id}/short-at-pick`, { item_id: itemId, short }),
+  giveDiscount: (id, data) => makeRequestAuth("post", `/admin/order/${id}/discount`, data),
+  decideDiscount: (id, decision, note) => makeRequestAuth("post", `/admin/order/${id}/discount/decide`, { decision, note }),
   setItemStockNote: (orderId, payload) => makeRequestAuth("post", `/admin/order/${orderId}/item-stock-note`, payload),
   removeUrgent: (orderId) => makeRequestAuth("post", "/admin/order/remove-urgent", { orderId }),
   createOrder: (data) => makeRequestAuth("post", "/admin/order/create", data),

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Search, ShoppingCart, User, AlertTriangle, CheckCircle2, Trash2, Zap } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { customerService } from "@/services/customerService";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { productApi } from "@/services/productApi";
 import { courierService } from "@/services/courierService";
 import { settingsService } from "@/services/settingsService";
@@ -15,12 +16,15 @@ import { formatPower as formatPowerText } from "@/lib/power";
 export function CreateOrder() {
   const navigate = useNavigate();
 
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [customerOptions, setCustomerOptions] = useState([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
 
   const [rx, setRx] = useState({ sph: "", cyl: "", axis: "", add: "" });
+  // RX (made at the lab): lens type RX searches the RX lenses that make this power; eye = which
+  // eye this line is for when the two eyes differ (one line each).
+  const [lensKind, setLensKind] = useState("stock");
+  const [eye, setEye] = useState("");
+  const [rxNone, setRxNone] = useState(false);
   const [lensResults, setLensResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [qtyByProduct, setQtyByProduct] = useState({});
@@ -33,23 +37,13 @@ export function CreateOrder() {
   const [paymentMode, setPaymentMode] = useState("Credit");
   const [platformSettings, setPlatformSettings] = useState(null);
   const [placing, setPlacing] = useState(false);
+  // Manual 17.1: how the order came (required).
+  const [channel, setChannel] = useState("");
 
   useEffect(() => {
     courierService.getCouriers().then(res => setCouriers(res?.data || [])).catch(() => setCouriers([]));
     settingsService.getPlatformSettings().then(res => setPlatformSettings(res?.data || null)).catch(() => setPlatformSettings(null));
-    customerService.getCustomers({ is_active: true, approval_status: "APPROVED", limit: 30 })
-      .then(res => setCustomerOptions(res?.data?.list || []))
-      .catch(() => setCustomerOptions([]));
   }, []);
-
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      customerService.getCustomers({ search: customerSearch, is_active: true, approval_status: "APPROVED", limit: 30 })
-        .then(res => setCustomerOptions(res?.data?.list || []))
-        .catch(() => setCustomerOptions([]));
-    }, 300);
-    return () => clearTimeout(handle);
-  }, [customerSearch]);
 
   const selectCustomer = async (id) => {
     setSelectedCustomerId(id);
@@ -68,8 +62,6 @@ export function CreateOrder() {
   const routeCustomer = useSearch({ strict: false })?.customer;
   useEffect(() => {
     if (!routeCustomer) return;
-    // Search by the shop's phone so it is in the list, then pick it.
-    customerService.getCustomerById(String(routeCustomer)).then((res) => { if (res?.data?.phone) setCustomerSearch(res.data.phone); }).catch(() => {});
     selectCustomer(String(routeCustomer));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeCustomer]);
@@ -80,7 +72,17 @@ export function CreateOrder() {
       return;
     }
     setSearching(true);
+    setRxNone(false);
     try {
+      if (lensKind === "rx") {
+        if (rx.cyl && Number(rx.cyl) !== 0 && !rx.axis) { notify.warning("With a cylinder, type the axis."); setSearching(false); return; }
+        if (!rx.add) { notify.warning("RX lenses are progressives: type the ADD."); setSearching(false); return; }
+        const res = await orderApi.findRx({ sph: rx.sph, cyl: rx.cyl || 0, axis: rx.axis, add: rx.add, ...(selectedCustomerId ? { customerId: selectedCustomerId } : {}) });
+        const list = (res?.data?.list || []).map((x) => ({ product_id: x._id, brand: x.name, product_code: x.product_code, lens_type: "RX", coating: x.coating, index: x.index, sale_unit: "pair", rx: true, price_per_pair: x.price_per_pair, price_on_request: x.price_on_request }));
+        setLensResults(list);
+        setRxNone(list.length === 0);
+        return;
+      }
       const res = await productApi.findMyLens({ sph: rx.sph, cyl: rx.cyl, axis: rx.axis, add: rx.add });
       setLensResults(res?.data || []);
     } catch (err) {
@@ -103,6 +105,10 @@ export function CreateOrder() {
       .catch(() => setShopPrices({}));
   }, [selectedCustomerId, lensResults]);
   const priceText = (lens) => {
+    if (lens.rx) {
+      if (!selectedCustomerId) return "choose a shop to see its price";
+      return lens.price_per_pair ? `₹${lens.price_per_pair}/pair` : "Price on request";
+    }
     const p = shopPrices[String(lens.product_id)];
     if (!selectedCustomerId) return "choose a shop to see its price";
     if (!p) return "…";
@@ -115,10 +121,11 @@ export function CreateOrder() {
     const qty = Number(qtyByProduct[lens.product_id] || 1);
     if (qty <= 0) return;
     if (!selectedCustomerId) return notify.warning("Select a customer first.");
-    const pr = shopPrices[String(lens.product_id)];
+    const pr = lens.rx ? { price_per_pair: lens.price_per_pair || null, price_per_piece: lens.price_per_pair ? lens.price_per_pair / 2 : null } : shopPrices[String(lens.product_id)];
     if (pr?.source === "exclusive") return notify.error("This lens is city-exclusive to another shop in this city and cannot be ordered.");
     const saleUnit = lens.sale_unit || "piece";
-    const unit = saleUnit === "pair" ? "pair" : "piece";
+    // RX: one eye = pieces of that eye; a pair = pairs.
+    const unit = lens.rx ? (eye ? "piece" : "pair") : saleUnit === "pair" ? "pair" : "piece";
     setCart(prev => [...prev, {
       key: `${lens.product_id}-${Date.now()}`,
       product_id: lens.product_id,
@@ -132,6 +139,8 @@ export function CreateOrder() {
       qty,
       saleUnit,
       unit,
+      rx: !!lens.rx,
+      eye: lens.rx && eye ? eye : null,
       // Per piece = half the pair price. On request: empty, the quoted price must be typed in.
       unitPrice: pr?.price_per_piece ? +(pr.price_per_piece * PIECES_PER_UNIT[unit]).toFixed(2) : 0,
       onRequest: !pr || pr.price_per_pair === null,
@@ -164,26 +173,34 @@ export function CreateOrder() {
   const usedBalance = selectedCustomer?.used_balance || 0;
   const creditLimit = selectedCustomer?.credit_limit ?? 0;
   const availableBalance = selectedCustomer?.current_balance ?? Math.max(0, creditLimit - usedBalance);
-  const isBlocked = !!selectedCustomer && (usedBalance + totalAmount > creditLimit);
+  // Over the credit limit (manual 12.1, decision 3A): the order is still placed, then waits for
+  // Accounts in Customers › Approvals. Cash shops have no credit: they pay before confirming.
+  const isCash = selectedCustomer?.account_status === "Cash";
+  // Credit in use = billed (ledger) + open orders not yet invoiced.
+  const isOverLimit = !!selectedCustomer && !isCash && (usedBalance + (selectedCustomer?.open_orders_value || 0) + totalAmount > creditLimit);
 
   const handlePlaceOrder = async () => {
     if (!selectedCustomer) return notify.warning("Select a customer first.");
     if (cart.length === 0) return notify.warning("Cart is empty.");
+    if (!channel) return notify.warning("Choose how the order came.");
     if (cart.some((c) => !(c.unitPrice > 0))) return notify.warning("Every line needs a price. For a lens on request, type the price quoted to the shop.");
     setPlacing(true);
     try {
       const res = await orderApi.createOrder({
         customerId: selectedCustomer._id,
         items: cart.map(c => ({
-          product_id: c.product_id, sph: c.sph, cyl: c.cyl, axis: c.axis, add: c.add,
+          product_id: c.product_id, sph: c.sph, cyl: c.cyl, axis: c.axis, add: c.add, eye: c.eye || null,
           quantity: c.qty, unit_price: c.unitPrice, unit: c.unit
         })),
         orderType,
         deliveryPartner,
         paymentMode,
-        isUrgentDelivery: isUrgent
+        isUrgentDelivery: isUrgent,
+        channel
       });
-      notify.success(`Order ${res?.data?.order_number || ""} placed successfully`);
+      notify.success(res?.data?.credit_approval?.status === "PENDING"
+        ? `Order ${res.data.order_number} placed. It is over the credit limit and waits for Accounts to approve it.`
+        : `Order ${res?.data?.order_number || ""} placed successfully`);
       navigate({ to: `/orders/${res?.data?._id}` });
     } catch (err) {
       notify.error(err.message || "Could not place order");
@@ -209,27 +226,27 @@ export function CreateOrder() {
         <div className="flex flex-col gap-6">
           <div className="vw-card p-5">
             <h3 className="font-bold text-slate-800 flex items-center gap-2 mb-4"><User size={16} className="text-blue-600" /> Select Customer</h3>
-            <input
-              type="text"
-              placeholder="Search by name, company, or phone..."
-              value={customerSearch}
-              onChange={e => setCustomerSearch(e.target.value)}
-              className="w-full h-10 px-3 mb-2 bg-slate-50 border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500"
+            {/* Approved, active shops only; 10 at a time, searched on the server. */}
+            <CustomerPicker
+              value={selectedCustomer && selectedCustomer.approval_status === "APPROVED" ? selectedCustomer : null}
+              onChange={(c) => selectCustomer(c?._id || "")}
             />
-            <select
-              className="w-full h-10 px-3 bg-slate-50 border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500"
-              value={selectedCustomerId}
-              onChange={(e) => selectCustomer(e.target.value)}
-            >
-              <option value="">-- Choose a Customer / Shop --</option>
-              {customerOptions.map(c => (
-                <option key={c._id} value={c._id}>{c.company_name || c.name} ({c.city || "—"})</option>
-              ))}
-            </select>
+            <div className="mt-3">
+              <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wide mb-1">Came by *</span>
+              <div className="flex flex-wrap gap-1.5">
+                {[["phone", "Phone"], ["whatsapp", "WhatsApp"], ["salesperson", "Salesperson (visit)"], ["walkin", "Walk-in"], ["app", "App"], ["app_request", "App request"]].map(([k, l]) => (
+                  <button key={k} type="button" onClick={() => setChannel(k)} className={`h-8 px-3 rounded-full text-[12px] font-semibold border ${channel === k ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{l}</button>
+                ))}
+              </div>
+            </div>
+            {selectedCustomer && selectedCustomer.approval_status !== "APPROVED" && (
+              <p className="mt-2 text-[12px] text-rose-600">This shop is not approved yet. Choose an approved shop.</p>
+            )}
             {selectedCustomer && (
               <div className="mt-3 flex justify-between text-[12px] text-slate-500 bg-slate-50 p-2 rounded-lg">
                 <span>Credit Limit: <strong className="text-slate-700">₹{creditLimit.toLocaleString("en-IN")}</strong></span>
-                <span>Outstanding: <strong className="text-slate-700">₹{usedBalance.toLocaleString("en-IN")}</strong></span>
+                <span>Billed: <strong className="text-slate-700">₹{usedBalance.toLocaleString("en-IN")}</strong></span>
+                <span>Open orders: <strong className="text-slate-700">₹{(selectedCustomer.open_orders_value || 0).toLocaleString("en-IN")}</strong></span>
                 <span>Available: <strong className={availableBalance < 0 ? "text-rose-600" : "text-emerald-600"}>₹{availableBalance.toLocaleString("en-IN")}</strong></span>
               </div>
             )}
@@ -237,6 +254,20 @@ export function CreateOrder() {
 
           <div className="vw-card p-5 border-t-4 border-t-purple-500">
             <h3 className="font-bold text-slate-800 flex items-center gap-2 mb-4"><Search size={16} className="text-purple-600" /> Find My Lens (Prescription)</h3>
+
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              {[["stock", "Stock lens"], ["rx", "RX (made at the lab)"]].map(([k, l]) => (
+                <button key={k} type="button" onClick={() => { setLensKind(k); setLensResults([]); setRxNone(false); }} className={`h-8 px-3 rounded-full text-[12px] font-semibold border ${lensKind === k ? "bg-purple-600 border-purple-600 text-white" : "bg-white border-slate-200 text-slate-600"}`}>{l}</button>
+              ))}
+              {lensKind === "rx" && (
+                <select value={eye} onChange={(e) => setEye(e.target.value)} className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-[12px]" aria-label="Eye">
+                  <option value="">Pair (both eyes this power)</option>
+                  <option value="R">Right eye only</option>
+                  <option value="L">Left eye only</option>
+                </select>
+              )}
+            </div>
+            {lensKind === "rx" && <p className="text-[11px] text-slate-500 -mt-2 mb-3">Made at the lab for this prescription. When the eyes differ, add one line per eye. The axis is kept as typed.</p>}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-5">
               <div>
@@ -268,7 +299,7 @@ export function CreateOrder() {
                     <div className="min-w-0">
                       <div className="font-bold text-[13px] text-slate-800 truncate">{lens.brand} — {lens.product_code}</div>
                       <div className="text-[11px] text-slate-500">{lensTypeLabel(lens.lens_type)} • {lens.coating} • Index {lens.index}</div>
-                      <div className="text-[11px] font-mono text-slate-400">{priceText(lens)} • Stock: {lens.matched_power?.total_quantity ?? 0} pcs • Default: {lens.sale_unit === "pair" ? "pair" : "piece"}</div>
+                      <div className="text-[11px] font-mono text-slate-400">{priceText(lens)} • {lens.rx ? <span className="text-purple-700 font-semibold">Made to order{eye ? ` · ${eye === "R" ? "right" : "left"} eye` : ""}</span> : <>Stock: {lens.matched_power?.total_quantity ?? 0} pcs • Default: {lens.sale_unit === "pair" ? "pair" : "piece"}</>}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <input
@@ -284,7 +315,10 @@ export function CreateOrder() {
                 ))}
               </div>
             )}
-            {lensResults.length === 0 && !searching && (
+            {rxNone && (
+              <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-[12px] text-amber-900">No RX lens in the price list makes this power. It goes as an RX request: the shop sends it from the app, and staff quote it in Orders › RX requests.</div>
+            )}
+            {lensResults.length === 0 && !searching && !rxNone && (
               <p className="text-[12px] text-slate-400 mt-3 text-center">No search yet — enter a power and search.</p>
             )}
           </div>
@@ -304,7 +338,7 @@ export function CreateOrder() {
                 <div key={item.key} className="bg-white border border-slate-200 rounded-lg p-3 shadow-sm">
                   <div className="flex justify-between items-start">
                     <div>
-                      <div className="font-bold text-slate-800 text-[13px]">{item.brand} ({lensTypeLabel(item.lens_type)})</div>
+                      <div className="font-bold text-slate-800 text-[13px]">{item.brand} ({lensTypeLabel(item.lens_type)}){item.rx && <span className="ml-1 text-[10px] font-semibold text-purple-700 bg-purple-50 px-1.5 py-0.5 rounded">Made to order{item.eye ? ` · ${item.eye === "R" ? "Right" : "Left"} eye` : ""}</span>}</div>
                       <div className="text-[11px] font-mono text-slate-500 mt-1 bg-slate-100 inline-block px-1.5 py-0.5 rounded">
                         {formatPowerText(item)}
                       </div>
@@ -402,19 +436,23 @@ export function CreateOrder() {
               </div>
             </div>
 
-            {isBlocked ? (
-              <div className="bg-rose-50 border border-rose-200 p-3 rounded-lg text-rose-700 text-[12px] flex items-start gap-2">
+            {isOverLimit ? (
+              <div className="bg-amber-50 border border-amber-200 p-3 rounded-lg text-amber-800 text-[12px] flex items-start gap-2">
                 <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                 <div>
-                  <strong>Order Blocked!</strong>
-                  <div className="mt-0.5 opacity-90">This order exceeds the customer's available credit limit.</div>
+                  <strong>Over the credit limit</strong>
+                  <div className="mt-0.5 opacity-90">The order will be placed and wait for Accounts to approve it (Customers › Approvals). It cannot be confirmed before that.</div>
                 </div>
+              </div>
+            ) : isCash && selectedCustomer ? (
+              <div className="bg-slate-50 border border-slate-200 p-3 rounded-lg text-slate-700 text-[12px]">
+                Cash account: the shop pays before the order is confirmed.
               </div>
             ) : null}
 
             <button
               onClick={handlePlaceOrder}
-              disabled={isBlocked || cart.length === 0 || !selectedCustomer || placing}
+              disabled={cart.length === 0 || !selectedCustomer || selectedCustomer.approval_status !== "APPROVED" || placing}
               className="vw-btn-primary w-full h-12 flex items-center justify-center gap-2 text-[14px] disabled:opacity-60"
             >
               <CheckCircle2 size={18} /> {placing ? "Placing Order…" : "Place Order"}

@@ -6,10 +6,10 @@
 // - Received records the payment (lowers the outstanding) and ticks the instalment.
 // Each item is saved once; My Calendar and the shop's panel read it from here.
 import { useEffect, useState } from "react";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { Link } from "@tanstack/react-router";
-import { Plus, Loader2, X, Search, CalendarClock } from "lucide-react";
+import { Plus, Loader2, X, CalendarClock } from "lucide-react";
 import { billingService } from "@/services/billingService";
-import { customerService } from "@/services/customerService";
 import { hasPermission } from "@/lib/permissions";
 import { notify } from "@/lib/notify";
 import { inr } from "@/lib/format";
@@ -54,35 +54,17 @@ const Field = ({ label, error, children, req }) => (
   </label>
 );
 
-// Pick a shop (only on the Billing page; the shop panel passes its own shop).
+// Pick a shop (only on the Billing page; the shop panel passes its own shop). Approved, active
+// shops not under a distributor (Vishal bills the distributor), 10 at a time with server search.
 function ShopPicker({ value, onChange, error }) {
-  const [q, setQ] = useState("");
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    const t = setTimeout(() => customerService.getCustomers({ tab: "direct", search: q.trim() || undefined, limit: 20 }).then((r) => setList(r.data?.list || [])).catch(() => setList([])), q ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [q]);
-  if (value) return (
-    <div className="flex items-center gap-2 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-[14px]">
-      <span className="flex-1 truncate font-semibold text-slate-800">{value.name}</span>
-      <button type="button" onClick={() => onChange(null)} className="text-[12px] font-semibold text-blue-600 cursor-pointer">Change</button>
-    </div>
-  );
   return (
-    <div>
-      <label className={`flex items-center gap-2 h-10 px-3 rounded-lg border ${error ? "border-rose-400" : "border-slate-200"}`}>
-        <Search size={15} className="text-slate-400" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a shop" className="flex-1 outline-none text-[14px]" aria-label="Find a shop" />
-      </label>
-      <ul className="mt-1 max-h-44 overflow-y-auto rounded-lg border border-slate-100 divide-y divide-slate-100">
-        {list.map((c) => (
-          <li key={c._id}><button type="button" onClick={() => onChange({ _id: c._id, name: c.company_name || c.name })} className="w-full text-left px-3 py-2 hover:bg-slate-50 cursor-pointer text-[13px]">
-            <b className="text-slate-800">{c.company_name || c.name}</b> <span className="text-slate-500">· {c.city || "—"}{c.used_balance ? ` · owes ${inr(c.used_balance)}` : ""}</span>
-          </button></li>
-        ))}
-      </ul>
-      {error && <span role="alert" className="text-[12px] text-rose-600">{error}</span>}
-    </div>
+    <CustomerPicker
+      value={value}
+      onChange={(c) => onChange(c ? { ...c, _id: c._id, name: c.company_name || c.name } : null)}
+      params={{ kind: "direct" }}
+      error={error}
+      placeholder="Find a shop"
+    />
   );
 }
 

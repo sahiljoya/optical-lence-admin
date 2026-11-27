@@ -145,6 +145,8 @@ export function Orders() {
           totalQty: Array.isArray(o.items) ? o.items.reduce((s, it) => s + (it.requested_quantity || 1), 0) : 0,
           allocatedQty: Array.isArray(o.items) ? o.items.reduce((s, it) => s + (it.allocated_quantity || 0), 0) : 0,
           isUrgent: !!o.is_urgent,
+          // Over the credit limit (manual 12.1): PENDING / DECLINED block confirming.
+          creditApproval: o.credit_approval?.status || null,
           urgentSurcharge: Number(o.urgent_surcharge) || 0,
           isBackorder: !!o.is_stock_wait || (Array.isArray(o.items) && o.items.some((it) => it.is_backorder)),
           placedBy,
@@ -593,6 +595,11 @@ export function Orders() {
                           <span className="inline-flex items-center gap-0.5 bg-rose-100 text-rose-700 text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-rose-200">
                             <Zap size={9} className="fill-rose-600 text-rose-600" /> Urgent
                           </span>
+                        )}
+                        {(o.creditApproval === "PENDING" || o.creditApproval === "DECLINED") && (
+                          <Link to="/approvals" search={{ tab: "over" }} className={`inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border ${o.creditApproval === "PENDING" ? "bg-amber-50 text-amber-800 border-amber-300" : "bg-rose-50 text-rose-700 border-rose-200"}`} title={o.creditApproval === "PENDING" ? "Over the credit limit: waiting for Accounts" : "Accounts declined the over-limit amount"}>
+                            {o.creditApproval === "PENDING" ? "Over limit · Accounts" : "Over limit · Declined"}
+                          </Link>
                         )}
                         {(o.isBackorder || o.id.includes("-BO") || isAwaiting) && (
                           <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-amber-300" title="Split Backorder - Waiting for arrival">

@@ -1,4 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
+import { ReturnOrderPicker } from "./ReturnOrderPicker";
+import { ReturnDetailModal } from "./ReturnDetailModal";
+import { useState, useEffect } from "react";
 import {
   Search, Download, Undo2, CheckCircle, XCircle, AlertCircle, RefreshCcw,
   Plus, PhoneCall, ShieldCheck, FileText, Check, AlertTriangle, ArrowRight,
@@ -7,7 +10,6 @@ import {
 import { notify } from "@/lib/notify";
 import { returnService } from "@/services/returnService";
 import { customerService } from "@/services/customerService";
-import { productApi } from "@/services/productApi";
 import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
 import { formatPower as formatPowerText } from "@/lib/power";
@@ -42,6 +44,51 @@ const STATUS_CONFIG = {
   }
 };
 
+// Live breakdown of the credit note, worked out on the server (same rule as issuing it).
+function CreditPreview({ returnId, percent, vishalFault, refundUrgent, preview, onLoad }) {
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const pct = Number(percent);
+    if (!(pct > 0 && pct <= 100)) { onLoad(null); setErr("Give a % between 1 and 100."); return undefined; }
+    const t = setTimeout(() => {
+      returnService.previewCreditNote(returnId, pct, vishalFault, refundUrgent)
+        .then((r) => { onLoad(r.data || null); setErr(""); })
+        .catch((e) => { onLoad(null); setErr(e.message || "Could not work out the credit note."); });
+    }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnId, percent, vishalFault, refundUrgent]);
+  const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString("en-IN")}`;
+  if (err) return <div className="text-[12px] text-rose-600">{err}</div>;
+  if (!preview) return <div className="text-[12px] text-slate-400">Working out…</div>;
+  return (
+    <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3 space-y-1 text-[12px]">
+      {preview.lines.map((l, i) => (
+        <div key={i} className="flex justify-between text-slate-600">
+          <span className="truncate pr-2">{l.product_name || "Lens"} · {l.quantity} pcs × {inr(l.credited_unit_price)}</span>
+          <span>{inr(l.amount)}</span>
+        </div>
+      ))}
+      <div className="flex justify-between"><span>Lenses at {preview.percent}%</span><b>{inr(preview.lens_amount)}</b></div>
+      <div className="flex justify-between"><span>GST ({preview.gst_rate}%)</span><b>{inr(preview.gst_amount)}</b></div>
+      {preview.vishal_fault && (
+        <div className="flex justify-between"><span>Cartage refund{preview.order_number ? ` (${preview.order_number})` : ""}</span><b>{inr(preview.cartage_refund)}</b></div>
+      )}
+      {preview.cartage_note && <div className="text-[11px] text-amber-700">{preview.cartage_note}</div>}
+      {preview.refund_urgent && (
+        <div className="flex justify-between"><span>Urgent charge refund</span><b>{inr(preview.urgent_refund)}</b></div>
+      )}
+      {preview.urgent_note && <div className="text-[11px] text-amber-700">{preview.urgent_note}</div>}
+      {preview.vishal_fault && !preview.cartage_note && !preview.order_cartage && <div className="text-[11px] text-slate-500">The order had no cartage charge.</div>}
+      <div className="flex justify-between pt-1.5 mt-1 border-t border-emerald-200 text-[13px]">
+        <span className="font-semibold text-emerald-900">Total credit note</span>
+        <span className="font-black text-[16px] text-emerald-700">{inr(preview.total)}</span>
+      </div>
+      <div className="text-[11px] text-emerald-800">Lowers the shop's outstanding by this amount.</div>
+    </div>
+  );
+}
+
 export function Returns() {
   // Warehouse, dispatch and customer care never see money (manual section 4).
   const seesMoney = hasPermission("VIEW_PRICES");
@@ -65,6 +112,7 @@ export function Returns() {
 
   // Modals state
   const [showInitiateModal, setShowInitiateModal] = useState(false);
+  const [pickedShop, setPickedShop] = useState(null);
   const [showOwnerModal, setShowOwnerModal] = useState(false);
   const [showInspectModal, setShowInspectModal] = useState(false);
   const [showCreditNoteModal, setShowCreditNoteModal] = useState(false);
@@ -75,22 +123,11 @@ export function Returns() {
   // Form states for modals
   const [submitting, setSubmitting] = useState(false);
 
-  // 1. Initiate Modal Form
-  const [customersList, setCustomersList] = useState([]);
-  const [productsList, setProductsList] = useState([]);
-  const [initForm, setInitForm] = useState({
-    customerId: "",
-    orderNumber: "",
-    productId: "",
-    sph: 0,
-    cyl: 0,
-    axis: "",
-    add: "",
-    quantity: 1,
-    originalUnitPrice: 0,
-    returnReason: "Wrong power received",
-    reasonDetails: ""
-  });
+  // 1. Initiate Modal Form: shop → its delivered order → the lens line → pieces.
+  const EMPTY_INIT = { customerId: "", quantity: 1, returnReason: "Wrong power received", reasonDetails: "" };
+  const [initForm, setInitForm] = useState(EMPTY_INIT);
+  const [pickedOrder, setPickedOrder] = useState(null);
+  const [pickedLine, setPickedLine] = useState(null);
 
   // 2. Owner Modal Form
   const [ownerDecision, setOwnerDecision] = useState("approve");
@@ -101,7 +138,10 @@ export function Returns() {
   const [inspectRemarks, setInspectRemarks] = useState("");
 
   // 4. Credit Note Modal Form
-  const [creditedUnitPrice, setCreditedUnitPrice] = useState(0);
+  const [creditPercent, setCreditPercent] = useState(100);
+  const [vishalFault, setVishalFault] = useState(false);
+  const [refundUrgent, setRefundUrgent] = useState(false); // team decides (shown only when urgent applies)
+  const [creditPreview, setCreditPreview] = useState(null);
   const [creditRemarks, setCreditRemarks] = useState("");
 
   // Fetch KPI statistics and list
@@ -153,70 +193,40 @@ export function Returns() {
     loadData(1, PAGE_STEP);
   };
 
-  // Open Initiate Modal and load customers/products if not loaded
-  const handleOpenInitiate = async () => {
+  const resetInitiate = () => {
+    setPickedShop(null);
+    setPickedOrder(null);
+    setPickedLine(null);
+    setInitForm(EMPTY_INIT);
+  };
+  const handleOpenInitiate = () => {
+    resetInitiate();
     setShowInitiateModal(true);
-    try {
-      if (customersList.length === 0) {
-        const custRes = await customerService.getCustomers({ limit: 100 });
-        if (custRes?.data?.customers) setCustomersList(custRes.data.customers);
-      }
-      if (productsList.length === 0) {
-        const prodRes = await productApi.getProducts({});
-        if (prodRes?.data?.products) setProductsList(prodRes.data.products);
-      }
-    } catch (err) {
-      console.error("Failed to load options for initiate modal:", err);
-    }
   };
 
-  const selectedProduct = useMemo(() => {
-    return productsList.find(p => p._id === initForm.productId);
-  }, [initForm.productId, productsList]);
-
-  // Submit Initiate Return
+  // Submit Initiate Return (the server takes lens, power and rate from the order line)
   const handleSubmitInitiate = async (e) => {
     e.preventDefault();
-    if (!initForm.customerId) return notify.error("Please select a customer");
-    if (!initForm.productId) return notify.error("Please select a product");
-    if (!initForm.quantity || initForm.quantity <= 0) return notify.error("Quantity must be at least 1");
-
-    if (selectedProduct?.return_status === "Do Not Take") {
-      return notify.error(`Cannot initiate return: "${selectedProduct.name}" has return status "Do Not Take".`);
-    }
+    if (!initForm.customerId) return notify.error("Choose the shop.");
+    if (!pickedOrder) return notify.error("Choose the delivered order.");
+    if (!pickedLine) return notify.error("Choose the lens from the order.");
+    const qty = Math.floor(Number(initForm.quantity));
+    if (!(qty >= 1)) return notify.error("Quantity must be at least 1 piece.");
+    if (qty > pickedLine.returnable) return notify.error(`Only ${pickedLine.returnable} piece(s) can come back.`);
 
     try {
       setSubmitting(true);
       await returnService.createReturn({
         customerId: initForm.customerId,
-        items: [{
-          product_id: initForm.productId,
-          sph: Number(initForm.sph),
-          cyl: initForm.cyl ? Number(initForm.cyl) : null,
-          axis: initForm.axis ? Number(initForm.axis) : null,
-          add: initForm.add ? Number(initForm.add) : null,
-          quantity: Number(initForm.quantity),
-          original_unit_price: Number(initForm.originalUnitPrice) || 0
-        }],
+        orderId: pickedOrder._id,
+        items: [{ order_item_id: pickedLine.order_item_id, quantity: qty }],
         returnReason: initForm.returnReason,
         reasonDetails: initForm.reasonDetails
       });
 
       notify.success("Return request logged! Sent to owner for direct customer discussion.");
       setShowInitiateModal(false);
-      setInitForm({
-        customerId: "",
-        orderNumber: "",
-        productId: "",
-        sph: 0,
-        cyl: 0,
-        axis: "",
-        add: "",
-        quantity: 1,
-        originalUnitPrice: 0,
-        returnReason: "Wrong power received",
-        reasonDetails: ""
-      });
+      resetInitiate();
       loadData();
     } catch (err) {
       notify.error(err.message || "Failed to initiate return");
@@ -278,24 +288,18 @@ export function Returns() {
   const handleSubmitCreditNote = async (e) => {
     e.preventDefault();
     if (!selectedReturn) return;
-    if (creditedUnitPrice < 0) return notify.error("Credited rate cannot be negative");
-
-    const totalQty = selectedReturn.items?.reduce((sum, item) => sum + item.quantity, 0) || 1;
-    const totalCredit = creditedUnitPrice * totalQty;
-
-    if (totalCredit <= 0) return notify.error("Credit note amount must be greater than 0");
+    const pct = Number(creditPercent);
+    if (!(pct > 0 && pct <= 100)) return notify.error("Credit % must be between 1 and 100.");
 
     try {
       setSubmitting(true);
       const res = await returnService.issueCreditNote(selectedReturn._id, {
-        totalCreditAmount: totalCredit,
-        creditedItems: selectedReturn.items.map(it => ({
-          product_id: it.product_id,
-          sph: it.sph,
-          credited_unit_price: creditedUnitPrice
-        })),
+        percent: pct,
+        vishal_fault: vishalFault,
+        refund_urgent: refundUrgent,
         remarks: creditRemarks
       });
+      const totalCredit = res.data.creditAmount;
 
       notify.success(`Credit Note ${res.data.creditNoteNumber} issued! ₹${totalCredit} adjusted against customer ledger balance.`);
       setShowCreditNoteModal(false);
@@ -566,9 +570,11 @@ export function Returns() {
                             <button
                               onClick={() => {
                                 setSelectedReturn(ret);
-                                const origPrice = ret.items?.[0]?.original_unit_price || 0;
-                                // Suggest default reduced rate (e.g., 85% of original, or same)
-                                setCreditedUnitPrice(origPrice);
+                                setCreditPercent(100);
+                                // Vishal's fault (wrong power, damaged, quality, late): cartage comes back too.
+                                setVishalFault(["Wrong power received", "Damaged in transit", "Quality/coating issue", "Delayed delivery"].includes(ret.return_reason));
+                                setRefundUrgent(false);
+                                setCreditPreview(null);
                                 setCreditRemarks("");
                                 setShowCreditNoteModal(true);
                               }}
@@ -628,114 +634,43 @@ export function Returns() {
 
               <div>
                 <label className="block text-[12px] font-bold text-slate-700 mb-1">Customer *</label>
-                <select
-                  value={initForm.customerId}
-                  onChange={(e) => setInitForm({ ...initForm, customerId: e.target.value })}
-                  className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500 font-medium"
-                  required
-                >
-                  <option value="">Select Customer...</option>
-                  {customersList.map(c => (
-                    <option key={c._id} value={c._id}>
-                      {c.name} {c.company_name ? `(${c.company_name})` : ""} - {c.city}
-                    </option>
-                  ))}
-                </select>
+                {/* Approved shops only, 10 at a time, searched on the server. */}
+                <CustomerPicker
+                  value={pickedShop}
+                  onChange={(c) => { setPickedShop(c); setPickedOrder(null); setPickedLine(null); setInitForm({ ...initForm, customerId: c?._id || "" }); }}
+                />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[12px] font-bold text-slate-700 mb-1">Product *</label>
-                  <select
-                    value={initForm.productId}
-                    onChange={(e) => setInitForm({ ...initForm, productId: e.target.value })}
-                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500 font-medium"
-                    required
-                  >
-                    <option value="">Select Lens Product...</option>
-                    {productsList.map(p => (
-                      <option key={p._id} value={p._id}>
-                        {p.name} [{p.return_status || "Can Take"}]
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[12px] font-bold text-slate-700 mb-1">Original Order # (Optional)</label>
-                  <input
-                    type="text"
-                    value={initForm.orderNumber}
-                    onChange={(e) => setInitForm({ ...initForm, orderNumber: e.target.value })}
-                    placeholder="e.g. SO-21001"
-                    className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500"
-                  />
-                </div>
+              <div>
+                <label className="block text-[12px] font-bold text-slate-700 mb-1">Delivered order *</label>
+                <ReturnOrderPicker
+                  customerId={initForm.customerId}
+                  order={pickedOrder}
+                  line={pickedLine}
+                  onOrder={(o) => { setPickedOrder(o); setPickedLine(null); }}
+                  onLine={(l) => { setPickedLine(l); setInitForm((f) => ({ ...f, quantity: l ? Math.min(Math.max(1, Number(f.quantity) || 1), l.returnable) : 1 })); }}
+                />
               </div>
 
-              {/* Product Return Status Warning */}
-              {selectedProduct && (
-                <div className={`p-2.5 rounded-lg text-[12px] flex items-center gap-2 ${
-                  selectedProduct.return_status === "Do Not Take"
-                    ? "bg-rose-50 text-rose-800 border border-rose-200"
-                    : selectedProduct.return_status === "Review"
-                    ? "bg-amber-50 text-amber-800 border border-amber-200"
-                    : "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                }`}>
-                  <AlertCircle size={15} />
-                  <span>
-                    Product Return Eligibility: <b>{selectedProduct.return_status || "Can Take"}</b>
-                    {selectedProduct.return_status === "Do Not Take" && " (Returns blocked!)"}
-                  </span>
-                </div>
-              )}
-
-              {/* Lens Power Specifications */}
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">Lens Power & Quantity</label>
-                <div className="grid grid-cols-4 gap-2">
+              {pickedLine && (
+                <div className="grid grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-lg p-3">
                   <div>
-                    <label className="block text-[10px] text-slate-500 font-semibold">SPH *</label>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Pieces to return *</label>
                     <input
-                      type="number"
-                      step="0.25"
-                      value={initForm.sph}
-                      onChange={(e) => setInitForm({ ...initForm, sph: e.target.value })}
-                      className="w-full h-9 px-2 bg-white border border-slate-200 rounded text-[12px] text-center font-bold"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-slate-500 font-semibold">CYL</label>
-                    <input
-                      type="number"
-                      step="0.25"
-                      value={initForm.cyl}
-                      onChange={(e) => setInitForm({ ...initForm, cyl: e.target.value })}
-                      className="w-full h-9 px-2 bg-white border border-slate-200 rounded text-[12px] text-center"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-slate-500 font-semibold">Quantity *</label>
-                    <input
-                      type="number"
-                      min="1"
+                      type="number" min="1" max={pickedLine.returnable} step="1"
                       value={initForm.quantity}
                       onChange={(e) => setInitForm({ ...initForm, quantity: e.target.value })}
-                      className="w-full h-9 px-2 bg-white border border-slate-200 rounded text-[12px] text-center font-bold"
-                      required
+                      className="w-full h-9 px-2 bg-white border border-slate-200 rounded text-[13px] text-center font-bold"
                     />
+                    <span className="block text-[11px] text-slate-500 mt-1">Up to {pickedLine.returnable}{pickedLine.unit === "pair" ? " (1 pair = 2 pieces)" : ""}</span>
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-500 font-semibold">Orig. Rate (₹)</label>
-                    <input
-                      type="number"
-                      value={initForm.originalUnitPrice}
-                      onChange={(e) => setInitForm({ ...initForm, originalUnitPrice: e.target.value })}
-                      className="w-full h-9 px-2 bg-white border border-slate-200 rounded text-[12px] text-center"
-                    />
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Billed rate</label>
+                    <div className="h-9 flex items-center text-[13px] font-semibold text-slate-800">₹{Number(pickedLine.unit_price).toLocaleString("en-IN")} per piece</div>
+                    <span className="block text-[11px] text-slate-500 mt-1">From the order; the owner sets the credit %.</span>
                   </div>
                 </div>
-              </div>
+              )}
 
               <div>
                 <label className="block text-[12px] font-bold text-slate-700 mb-1">Return Reason *</label>
@@ -774,7 +709,7 @@ export function Returns() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || selectedProduct?.return_status === "Do Not Take"}
+                  disabled={submitting || !pickedLine}
                   className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-[13px] rounded-lg h-10 transition-colors flex items-center justify-center gap-1.5"
                 >
                   {submitting ? <RefreshCcw size={15} className="animate-spin" /> : <Check size={16} />}
@@ -997,7 +932,7 @@ export function Returns() {
 
             <form onSubmit={handleSubmitCreditNote} className="p-5 space-y-4">
               <div className="bg-purple-50/70 border border-purple-200 rounded-lg p-3 text-[12px] text-purple-950 leading-relaxed">
-                <b>55-Page Doc Accounts Rule:</b> An accepted return is credited at a <b>reduced rate</b> (not full price), and automatically adjusted directly against the customer's line of credit / outstanding balance.
+                <b>55-Page Doc Accounts Rule:</b> The owner sets the credit % by the lenses' condition. The lenses' GST comes back with them, and the order's cartage too when the fault was Vishal's. The total lowers the shop's outstanding.
               </div>
 
               <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 space-y-2">
@@ -1010,38 +945,40 @@ export function Returns() {
                   <span className="font-bold text-rose-600">₹{(selectedReturn.customer_id?.used_balance || 0).toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between items-center text-[12px]">
-                  <span className="text-slate-500">Original Unit Rate:</span>
-                  <span className="font-mono text-slate-700">₹{selectedReturn.items?.[0]?.original_unit_price || 0}</span>
+                  <span className="text-slate-500">Return reason:</span>
+                  <span className="font-semibold text-slate-700">{selectedReturn.return_reason}</span>
                 </div>
               </div>
 
               <div>
-                <label className="block text-[12px] font-bold text-slate-700 mb-1">
-                  Credited Unit Rate (₹) * <span className="text-purple-600 font-normal">(Reduced Rate)</span>
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={creditedUnitPrice}
-                  onChange={(e) => setCreditedUnitPrice(Number(e.target.value))}
-                  className="w-full h-10 px-3 bg-white border border-slate-200 rounded-lg text-[14px] font-bold text-purple-700 focus:outline-none focus:border-purple-500"
-                  required
-                />
+                <label className="block text-[12px] font-bold text-slate-700 mb-1">Credit % of the billed rate *</label>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    type="number" min="1" max="100" step="1"
+                    value={creditPercent}
+                    onChange={(e) => setCreditPercent(e.target.value)}
+                    className="w-24 h-10 px-3 bg-white border border-slate-200 rounded-lg text-[14px] font-bold text-purple-700 focus:outline-none focus:border-purple-500"
+                    required
+                  />
+                  {[100, 90, 80, 70].map((v) => (
+                    <button key={v} type="button" onClick={() => setCreditPercent(v)} className={`h-8 px-3 rounded-full text-[12px] font-semibold border ${Number(creditPercent) === v ? "bg-purple-600 text-white border-purple-600" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}>{v}%</button>
+                  ))}
+                </div>
               </div>
 
-              {/* Total Calculation Display */}
-              <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3">
-                <div className="flex justify-between items-center text-[13px]">
-                  <span className="font-semibold text-emerald-900">Total Credit Note Value:</span>
-                  <span className="font-black text-[16px] text-emerald-700">
-                    ₹{(creditedUnitPrice * (selectedReturn.items?.reduce((s, i) => s + (i.quantity || 1), 0) || 1)).toLocaleString()}
-                  </span>
-                </div>
-                <div className="text-[11px] text-emerald-800 mt-1">
-                  Will reduce customer debt by this amount and release available credit headroom immediately.
-                </div>
-              </div>
+              <label className="flex items-start gap-2 text-[13px] text-slate-700">
+                <input type="checkbox" checked={vishalFault} onChange={(e) => setVishalFault(e.target.checked)} className="mt-0.5 w-4 h-4" />
+                <span><b>Vishal Optical's fault</b> (wrong power, damaged, quality, late): refund the order's cartage too.</span>
+              </label>
+
+              {creditPreview?.urgent_option && (
+                <label className="flex items-start gap-2 text-[13px] text-slate-700">
+                  <input type="checkbox" checked={refundUrgent} onChange={(e) => setRefundUrgent(e.target.checked)} className="mt-0.5 w-4 h-4" />
+                  <span><b>Refund the urgent charge</b>{creditPreview.order_urgent ? ` (₹${creditPreview.order_urgent} on this order)` : " (this order had none)"}: the team decides.</span>
+                </label>
+              )}
+
+              <CreditPreview returnId={selectedReturn._id} percent={creditPercent} vishalFault={vishalFault} refundUrgent={refundUrgent} onLoad={setCreditPreview} preview={creditPreview} />
 
               <div>
                 <label className="block text-[12px] font-bold text-slate-700 mb-1">Accounts Remarks</label>
@@ -1064,8 +1001,8 @@ export function Returns() {
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting}
-                  className="flex-1 bg-purple-600 hover:bg-purple-700 text-white font-bold text-[13px] rounded-lg h-10 transition-colors flex items-center justify-center gap-1.5"
+                  disabled={submitting || !creditPreview || creditPreview.total <= 0}
+                  className="flex-1 bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white font-bold text-[13px] rounded-lg h-10 transition-colors flex items-center justify-center gap-1.5"
                 >
                   {submitting ? <RefreshCcw size={15} className="animate-spin" /> : <FileText size={16} />}
                   Issue CN & Adjust Khata
@@ -1080,119 +1017,7 @@ export function Returns() {
       {/* 5. Modal: Return & Credit Note Full Audit Details */}
       {/* ========================================================= */}
       {showDetailModal && selectedReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50">
-              <div className="flex items-center gap-2">
-                <FileText className="text-slate-600" size={18} />
-                <h2 className="font-bold text-[15px] text-slate-800">Return Lifecycle Audit: {selectedReturn.return_number}</h2>
-              </div>
-              <button onClick={() => setShowDetailModal(false)} className="text-slate-400 hover:text-slate-700">
-                <XCircle size={18} />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto text-[13px]">
-              {/* Customer Info */}
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-100">
-                <div className="font-bold text-slate-900">{selectedReturn.customer_id?.name}</div>
-                <div className="text-slate-500 text-[12px]">{selectedReturn.customer_id?.company_name} • {selectedReturn.customer_id?.city}</div>
-                <div className="text-slate-400 text-[11px] mt-1">Entity: {selectedReturn.entity}</div>
-              </div>
-
-              {/* Items Breakdown */}
-              <div>
-                <div className="font-bold text-slate-700 text-[12px] mb-1.5 uppercase tracking-wider">Returned Lenses</div>
-                <div className="border border-slate-200 rounded-lg overflow-hidden divide-y divide-slate-100">
-                  {selectedReturn.items?.map((it, idx) => (
-                    <div key={idx} className="p-2.5 flex justify-between items-center text-[12px]">
-                      <div>
-                        <div className="font-bold text-slate-800">{it.product_name}</div>
-                        <div className="font-mono text-slate-500 text-[11px]">{formatPowerText(it)} • Qty: {it.quantity}</div>
-                      </div>
-                      {seesMoney && (
-                      <div className="text-right">
-                        <div className="text-[11px] font-semibold text-slate-600">Orig: ₹{it.original_unit_price}</div>
-                        {it.credited_unit_price > 0 && (
-                          <div className="text-[11px] font-bold text-purple-700">Credited: ₹{it.credited_unit_price}</div>
-                        )}
-                      </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Lifecycle Steps */}
-              <div className="space-y-3 pt-2">
-                <div className="font-bold text-slate-700 text-[12px] uppercase tracking-wider">Lifecycle Milestones</div>
-
-                {/* Step 1: Initiated */}
-                <div className="flex items-start gap-2.5 text-[12px]">
-                  <div className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-[10px] mt-0.5">1</div>
-                  <div>
-                    <div className="font-bold text-slate-800">Return Initiated by Staff</div>
-                    <div className="text-slate-500 text-[11px]">Reason: {selectedReturn.return_reason}</div>
-                  </div>
-                </div>
-
-                {/* Step 2: Owner Approval */}
-                <div className="flex items-start gap-2.5 text-[12px]">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] mt-0.5 ${
-                    selectedReturn.owner_approval?.status ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"
-                  }`}>2</div>
-                  <div>
-                    <div className="font-bold text-slate-800">Owner Direct Call & Approval</div>
-                    <div className="text-slate-500 text-[11px]">
-                      {selectedReturn.owner_approval?.status
-                        ? `Approved by ${selectedReturn.owner_approval?.approved_by?.name || "Owner"}`
-                        : "Pending owner review"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 3: Warehouse Physical Inspection */}
-                <div className="flex items-start gap-2.5 text-[12px]">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] mt-0.5 ${
-                    selectedReturn.inspection?.overall_condition ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-400"
-                  }`}>3</div>
-                  <div>
-                    <div className="font-bold text-slate-800">Physical Inspection & Restock</div>
-                    <div className="text-slate-500 text-[11px]">
-                      {selectedReturn.inspection?.overall_condition
-                        ? `Condition: ${selectedReturn.inspection.overall_condition} (Restocked to Running Stock)`
-                        : "Awaiting physical arrival"}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 4: Credit Note & Khata Adjustment */}
-                <div className="flex items-start gap-2.5 text-[12px]">
-                  <div className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] mt-0.5 ${
-                    selectedReturn.credit_note?.credit_note_number ? "bg-purple-100 text-purple-700" : "bg-slate-100 text-slate-400"
-                  }`}>4</div>
-                  <div>
-                    <div className="font-bold text-slate-800">Credit Note Issued & Khata Adjusted</div>
-                    <div className="text-slate-500 text-[11px]">
-                      {selectedReturn.credit_note?.credit_note_number
-                        ? `${selectedReturn.credit_note.credit_note_number}${seesMoney ? ` (Amount: ₹${selectedReturn.credit_note.credit_amount})` : ""}`
-                        : "Awaiting credit note generation"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end">
-              <button
-                onClick={() => setShowDetailModal(false)}
-                className="vw-btn-secondary h-9 px-4 text-[12px]"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        <ReturnDetailModal returnId={selectedReturn._id} seesMoney={seesMoney} onClose={() => setShowDetailModal(false)} />
       )}
     </>
   );
