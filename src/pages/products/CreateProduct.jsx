@@ -57,6 +57,7 @@ export function CreateProduct() {
     lens_type: "Single Vision",
     diameter: 65,
     product_code: "",
+    item_code: "", // manual 21: empty = a new product (next IT number); IT… = a new range of that product
     min_selling_price: 100,
     value_tier: "commodity",
     tier_prices: { courier: 120, stock_a: 110, stock_a_plus: 105, stock_platinum: 100 },
@@ -1095,13 +1096,19 @@ export function CreateProduct() {
                   SKU: <strong className="text-white">{autoSku || productData.product_code}</strong>
                 </span>
               </div>
+              <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                Item code
+                <input value={productData.item_code} onChange={(e) => setProductData((d) => ({ ...d, item_code: e.target.value.toUpperCase().slice(0, 10) }))} placeholder="New product" className="w-28 h-7 px-2 rounded-md bg-slate-800 border border-slate-600 text-white font-mono text-[11px]" />
+                <span className="text-slate-400">Empty = new product (next IT number). Type an IT code to add a range to that product. The Range ID (RG…) is given automatically.</span>
+              </label>
             </div>
           </div>
 
           {/* Tools & Actions Card */}
           <div className="vw-card p-3 sm:p-4 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 sm:gap-4">
-            {/* Quick Bulk Stock Fill */}
-            <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto">
+            {/* Quick Bulk Stock Fill: gone (manual 21.3): stock is entered only through Correct stock, the stock upload or the stock count. */}
+            <p className="text-[12px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 w-full xl:w-auto">Stock is not typed here. This form sets the powers of the range only. Enter stock on the product page (Matrix &amp; stock › a power › Correct stock, reason “Opening stock”), with the stock upload, or with a stock count. Every change goes to the movement log.</p>
+            <div className="hidden">
               {/* Running Bulk Fill */}
               <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 p-1 rounded-xl">
                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded font-mono">

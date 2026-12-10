@@ -9,6 +9,7 @@ import { AddCourierModal } from "@/components/settings/AddCourierModal";
 import { StockRulesCard } from "@/components/settings/StockRulesCard";
 import { PeopleRulesCard } from "@/components/settings/PeopleRulesCard";
 import { OrderRulesCard } from "@/components/settings/OrderRulesCard";
+import { PurchasingRightsCard } from "@/components/settings/PurchasingRightsCard";
 import { roleLabel } from "@/lib/terms";
 import "@/styles/veriwide.css";
 import { useConfirm } from "@/hooks/useConfirm";
@@ -532,6 +533,8 @@ export function Settings() {
       <div className="mt-6">
 
         {/* USERS TAB */}
+        {/* Manual 22 (1 Dec): rights given to named people; owners only (the card hides itself for others). */}
+        {activeTab === "users" && <PurchasingRightsCard />}
         {activeTab === "users" && (
           <div className="vw-card overflow-hidden">
             <div className="overflow-x-auto">

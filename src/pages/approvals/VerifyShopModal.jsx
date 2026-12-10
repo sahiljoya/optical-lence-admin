@@ -1,3 +1,4 @@
+import { usePriceLists } from "@/hooks/usePriceLists";
 import { useState } from "react";
 import { ShieldCheck, X, User, Building, Image as ImageIcon, FileText, Eye, XCircle, Loader2, Lock, AlertTriangle } from "lucide-react";
 import { customerService } from "@/services/customerService";
@@ -45,6 +46,8 @@ export function VerifyShopModal({ item, onClose, onDecline, onDone }) {
     entity: myEntity || "", customer_type: "", distributor_id: "", pricing_tier: "", account_status: "", payment_term: "",
     credit_limit: "", gst_rate: "", switches: { ...DIRECT_SW }, allowed_stock_grades: [], note: "",
   });
+  // The chosen business's main price lists (manual 20).
+  const gradeOpts = usePriceLists(f.entity);
   const set = (k, v) => {
     if (k === "entity" && dist && dist.entity !== v) setDist(null); // a distributor of the other business
     setF((p) => ({ ...p, [k]: v }));
@@ -214,7 +217,7 @@ export function VerifyShopModal({ item, onClose, onDecline, onDone }) {
                 <Field label="Price grade" required>
                   <select className={selCls(bad("pricing_tier"))} value={f.pricing_tier} onChange={(e) => set("pricing_tier", e.target.value)}>
                     <option value="">Choose…</option>
-                    {PRICE_GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+                    {gradeOpts.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                   </select>
                 </Field>
                 <Field label="Initial account status" required>

@@ -4,6 +4,8 @@ import { ArrowLeft, Edit } from "lucide-react";
 import { productApi, warehouseApi } from "../../services/productApi";
 import { MatrixEditor, defaultRangeConfigFromProduct } from "./MatrixEditor";
 import { notify } from "@/lib/notify";
+import { useConfirm } from "@/hooks/useConfirm";
+import { hasPermission } from "@/lib/permissions";
 import "@/styles/veriwide.css";
 import { lensTypeLabel } from "@/lib/terms";
 
@@ -22,6 +24,17 @@ export function ProductMatrix() {
     fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const { confirm, confirmDialog } = useConfirm();
+  const canManage = hasPermission("MANAGE_PRODUCTS");
+  // Remove product / Bring it back (manual 21: moved here from the list). Removing switches the
+  // range off: shops stop seeing it at once; nothing is deleted.
+  const toggleActive = async () => {
+    const off = product.is_active !== false;
+    if (off && !(await confirm(`${product.brand} ${product.product_name || ""} ${product.range_label || ""} disappears from the shops' app and New Order at once. Stock and history stay.`, { title: "Remove this product range?", acceptLabel: "Remove", danger: true }))) return;
+    try { await productApi.updateProduct(id, { is_active: !off }); notify.success(off ? "Product removed" : "Product brought back"); fetchData(); }
+    catch (e) { notify.error(e.message || "Could not save."); }
+  };
 
   const fetchData = async () => {
     setLoading(true);
@@ -86,10 +99,16 @@ export function ProductMatrix() {
               {product.brand} - {lensTypeLabel(product.lens_type)}
             </h1>
             <p className="text-[11px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 truncate font-mono">
-              Matrix & Inventory ({product.product_code || id})
+              {[product.item_code || "No item code yet", product.range_code, product.range_label, product.product_code].filter(Boolean).join(" · ")}{product.is_active === false ? " · Removed" : ""}
             </p>
           </div>
         </div>
+        <div className="flex flex-col sm:flex-row gap-2">
+        {canManage && (
+          <button type="button" onClick={toggleActive} className={`h-9 sm:h-10 px-3.5 rounded-xl border text-xs sm:text-[13px] font-semibold ${product.is_active === false ? "border-emerald-200 text-emerald-700 bg-white hover:bg-emerald-50" : "border-rose-200 text-rose-600 bg-white hover:bg-rose-50"}`}>
+            {product.is_active === false ? "Bring it back" : "Remove product"}
+          </button>
+        )}
         <Link 
           to={`/products/${id}/edit`}
           search={brandParam ? { brand: brandParam } : {}}
@@ -97,7 +116,9 @@ export function ProductMatrix() {
         >
           <Edit size={15} /> Edit Product Details
         </Link>
+        </div>
       </div>
+      {confirmDialog}
 
       <MatrixEditor
         productId={id}

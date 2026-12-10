@@ -29,12 +29,14 @@ import { Route as AdminMediaRouteImport } from './routes/_admin.media'
 import { Route as AdminOrdersRouteImport } from './routes/_admin.orders'
 import { Route as AdminPendingAccountsRouteImport } from './routes/_admin.pending-accounts'
 import { Route as AdminPickListRouteImport } from './routes/_admin.pick-list'
+import { Route as AdminPriceListsRouteImport } from './routes/_admin.price-lists'
 import { Route as AdminProductsRouteImport } from './routes/_admin.products'
 import { Route as AdminReplenishmentRouteImport } from './routes/_admin.replenishment'
 import { Route as AdminReturnsRouteImport } from './routes/_admin.returns'
 import { Route as AdminReviewQueueRouteImport } from './routes/_admin.review-queue'
 import { Route as AdminRxRequestsRouteImport } from './routes/_admin.rx-requests'
 import { Route as AdminSettingsRouteImport } from './routes/_admin.settings'
+import { Route as AdminShopRequestsRouteImport } from './routes/_admin.shop-requests'
 import { Route as AdminSupportRouteImport } from './routes/_admin.support'
 import { Route as AdminTasksRouteImport } from './routes/_admin.tasks'
 import { Route as AdminCustomerIdRouteImport } from './routes/_admin.customer.$id'
@@ -45,6 +47,7 @@ import { Route as AdminProductsIdRouteImport } from './routes/_admin.products_.$
 import { Route as AdminProductsNewRouteImport } from './routes/_admin.products_.new'
 import { Route as AdminPurchasingIndexRouteImport } from './routes/_admin.purchasing.index'
 import { Route as AdminPurchasingAlertsRouteImport } from './routes/_admin.purchasing.alerts'
+import { Route as AdminPurchasingPowerRangesRouteImport } from './routes/_admin.purchasing.power-ranges'
 import { Route as AdminPurchasingSuppliersRouteImport } from './routes/_admin.purchasing.suppliers'
 import { Route as AdminReportsIndexRouteImport } from './routes/_admin.reports.index'
 import { Route as AdminReportsCustomerIdRouteImport } from './routes/_admin.reports.$customerId'
@@ -158,6 +161,11 @@ const AdminPickListRoute = AdminPickListRouteImport.update({
   path: '/pick-list',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminPriceListsRoute = AdminPriceListsRouteImport.update({
+  id: '/price-lists',
+  path: '/price-lists',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminProductsRoute = AdminProductsRouteImport.update({
   id: '/products',
   path: '/products',
@@ -186,6 +194,11 @@ const AdminRxRequestsRoute = AdminRxRequestsRouteImport.update({
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminShopRequestsRoute = AdminShopRequestsRouteImport.update({
+  id: '/shop-requests',
+  path: '/shop-requests',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminSupportRoute = AdminSupportRouteImport.update({
@@ -238,6 +251,12 @@ const AdminPurchasingAlertsRoute = AdminPurchasingAlertsRouteImport.update({
   path: '/purchasing/alerts',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminPurchasingPowerRangesRoute =
+  AdminPurchasingPowerRangesRouteImport.update({
+    id: '/purchasing/power-ranges',
+    path: '/purchasing/power-ranges',
+    getParentRoute: () => AdminRoute,
+  } as any)
 const AdminPurchasingSuppliersRoute =
   AdminPurchasingSuppliersRouteImport.update({
     id: '/purchasing/suppliers',
@@ -327,12 +346,14 @@ export interface FileRoutesByFullPath {
   '/orders': typeof AdminOrdersRoute
   '/pending-accounts': typeof AdminPendingAccountsRoute
   '/pick-list': typeof AdminPickListRoute
+  '/price-lists': typeof AdminPriceListsRoute
   '/products': typeof AdminProductsRoute
   '/replenishment': typeof AdminReplenishmentRoute
   '/returns': typeof AdminReturnsRoute
   '/review-queue': typeof AdminReviewQueueRoute
   '/rx-requests': typeof AdminRxRequestsRoute
   '/settings': typeof AdminSettingsRoute
+  '/shop-requests': typeof AdminShopRequestsRoute
   '/support': typeof AdminSupportRoute
   '/tasks': typeof AdminTasksRoute
   '/customer/$id': typeof AdminCustomerIdRoute
@@ -342,6 +363,7 @@ export interface FileRoutesByFullPath {
   '/products/$id': typeof AdminProductsIdRoute
   '/products/new': typeof AdminProductsNewRoute
   '/purchasing/alerts': typeof AdminPurchasingAlertsRoute
+  '/purchasing/power-ranges': typeof AdminPurchasingPowerRangesRoute
   '/purchasing/suppliers': typeof AdminPurchasingSuppliersRoute
   '/reports/$customerId': typeof AdminReportsCustomerIdRoute
   '/purchasing/': typeof AdminPurchasingIndexRoute
@@ -375,12 +397,14 @@ export interface FileRoutesByTo {
   '/orders': typeof AdminOrdersRoute
   '/pending-accounts': typeof AdminPendingAccountsRoute
   '/pick-list': typeof AdminPickListRoute
+  '/price-lists': typeof AdminPriceListsRoute
   '/products': typeof AdminProductsRoute
   '/replenishment': typeof AdminReplenishmentRoute
   '/returns': typeof AdminReturnsRoute
   '/review-queue': typeof AdminReviewQueueRoute
   '/rx-requests': typeof AdminRxRequestsRoute
   '/settings': typeof AdminSettingsRoute
+  '/shop-requests': typeof AdminShopRequestsRoute
   '/support': typeof AdminSupportRoute
   '/tasks': typeof AdminTasksRoute
   '/': typeof AdminIndexRoute
@@ -391,6 +415,7 @@ export interface FileRoutesByTo {
   '/products/$id': typeof AdminProductsIdRoute
   '/products/new': typeof AdminProductsNewRoute
   '/purchasing/alerts': typeof AdminPurchasingAlertsRoute
+  '/purchasing/power-ranges': typeof AdminPurchasingPowerRangesRoute
   '/purchasing/suppliers': typeof AdminPurchasingSuppliersRoute
   '/reports/$customerId': typeof AdminReportsCustomerIdRoute
   '/purchasing': typeof AdminPurchasingIndexRoute
@@ -426,12 +451,14 @@ export interface FileRoutesById {
   '/_admin/orders': typeof AdminOrdersRoute
   '/_admin/pending-accounts': typeof AdminPendingAccountsRoute
   '/_admin/pick-list': typeof AdminPickListRoute
+  '/_admin/price-lists': typeof AdminPriceListsRoute
   '/_admin/products': typeof AdminProductsRoute
   '/_admin/replenishment': typeof AdminReplenishmentRoute
   '/_admin/returns': typeof AdminReturnsRoute
   '/_admin/review-queue': typeof AdminReviewQueueRoute
   '/_admin/rx-requests': typeof AdminRxRequestsRoute
   '/_admin/settings': typeof AdminSettingsRoute
+  '/_admin/shop-requests': typeof AdminShopRequestsRoute
   '/_admin/support': typeof AdminSupportRoute
   '/_admin/tasks': typeof AdminTasksRoute
   '/_admin/': typeof AdminIndexRoute
@@ -442,6 +469,7 @@ export interface FileRoutesById {
   '/_admin/products_/$id': typeof AdminProductsIdRoute
   '/_admin/products_/new': typeof AdminProductsNewRoute
   '/_admin/purchasing/alerts': typeof AdminPurchasingAlertsRoute
+  '/_admin/purchasing/power-ranges': typeof AdminPurchasingPowerRangesRoute
   '/_admin/purchasing/suppliers': typeof AdminPurchasingSuppliersRoute
   '/_admin/reports/$customerId': typeof AdminReportsCustomerIdRoute
   '/_admin/purchasing/': typeof AdminPurchasingIndexRoute
@@ -478,12 +506,14 @@ export interface FileRouteTypes {
     | '/orders'
     | '/pending-accounts'
     | '/pick-list'
+    | '/price-lists'
     | '/products'
     | '/replenishment'
     | '/returns'
     | '/review-queue'
     | '/rx-requests'
     | '/settings'
+    | '/shop-requests'
     | '/support'
     | '/tasks'
     | '/customer/$id'
@@ -493,6 +523,7 @@ export interface FileRouteTypes {
     | '/products/$id'
     | '/products/new'
     | '/purchasing/alerts'
+    | '/purchasing/power-ranges'
     | '/purchasing/suppliers'
     | '/reports/$customerId'
     | '/purchasing/'
@@ -526,12 +557,14 @@ export interface FileRouteTypes {
     | '/orders'
     | '/pending-accounts'
     | '/pick-list'
+    | '/price-lists'
     | '/products'
     | '/replenishment'
     | '/returns'
     | '/review-queue'
     | '/rx-requests'
     | '/settings'
+    | '/shop-requests'
     | '/support'
     | '/tasks'
     | '/'
@@ -542,6 +575,7 @@ export interface FileRouteTypes {
     | '/products/$id'
     | '/products/new'
     | '/purchasing/alerts'
+    | '/purchasing/power-ranges'
     | '/purchasing/suppliers'
     | '/reports/$customerId'
     | '/purchasing'
@@ -576,12 +610,14 @@ export interface FileRouteTypes {
     | '/_admin/orders'
     | '/_admin/pending-accounts'
     | '/_admin/pick-list'
+    | '/_admin/price-lists'
     | '/_admin/products'
     | '/_admin/replenishment'
     | '/_admin/returns'
     | '/_admin/review-queue'
     | '/_admin/rx-requests'
     | '/_admin/settings'
+    | '/_admin/shop-requests'
     | '/_admin/support'
     | '/_admin/tasks'
     | '/_admin/'
@@ -592,6 +628,7 @@ export interface FileRouteTypes {
     | '/_admin/products_/$id'
     | '/_admin/products_/new'
     | '/_admin/purchasing/alerts'
+    | '/_admin/purchasing/power-ranges'
     | '/_admin/purchasing/suppliers'
     | '/_admin/reports/$customerId'
     | '/_admin/purchasing/'
@@ -754,6 +791,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminPickListRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/price-lists': {
+      id: '/_admin/price-lists'
+      path: '/price-lists'
+      fullPath: '/price-lists'
+      preLoaderRoute: typeof AdminPriceListsRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/products': {
       id: '/_admin/products'
       path: '/products'
@@ -794,6 +838,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof AdminSettingsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/shop-requests': {
+      id: '/_admin/shop-requests'
+      path: '/shop-requests'
+      fullPath: '/shop-requests'
+      preLoaderRoute: typeof AdminShopRequestsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/support': {
@@ -864,6 +915,13 @@ declare module '@tanstack/react-router' {
       path: '/purchasing/alerts'
       fullPath: '/purchasing/alerts'
       preLoaderRoute: typeof AdminPurchasingAlertsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/purchasing/power-ranges': {
+      id: '/_admin/purchasing/power-ranges'
+      path: '/purchasing/power-ranges'
+      fullPath: '/purchasing/power-ranges'
+      preLoaderRoute: typeof AdminPurchasingPowerRangesRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/purchasing/suppliers': {
@@ -971,12 +1029,14 @@ interface AdminRouteChildren {
   AdminOrdersRoute: typeof AdminOrdersRoute
   AdminPendingAccountsRoute: typeof AdminPendingAccountsRoute
   AdminPickListRoute: typeof AdminPickListRoute
+  AdminPriceListsRoute: typeof AdminPriceListsRoute
   AdminProductsRoute: typeof AdminProductsRoute
   AdminReplenishmentRoute: typeof AdminReplenishmentRoute
   AdminReturnsRoute: typeof AdminReturnsRoute
   AdminReviewQueueRoute: typeof AdminReviewQueueRoute
   AdminRxRequestsRoute: typeof AdminRxRequestsRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
+  AdminShopRequestsRoute: typeof AdminShopRequestsRoute
   AdminSupportRoute: typeof AdminSupportRoute
   AdminTasksRoute: typeof AdminTasksRoute
   AdminIndexRoute: typeof AdminIndexRoute
@@ -987,6 +1047,7 @@ interface AdminRouteChildren {
   AdminProductsIdRoute: typeof AdminProductsIdRoute
   AdminProductsNewRoute: typeof AdminProductsNewRoute
   AdminPurchasingAlertsRoute: typeof AdminPurchasingAlertsRoute
+  AdminPurchasingPowerRangesRoute: typeof AdminPurchasingPowerRangesRoute
   AdminPurchasingSuppliersRoute: typeof AdminPurchasingSuppliersRoute
   AdminReportsCustomerIdRoute: typeof AdminReportsCustomerIdRoute
   AdminPurchasingIndexRoute: typeof AdminPurchasingIndexRoute
@@ -1020,12 +1081,14 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminOrdersRoute: AdminOrdersRoute,
   AdminPendingAccountsRoute: AdminPendingAccountsRoute,
   AdminPickListRoute: AdminPickListRoute,
+  AdminPriceListsRoute: AdminPriceListsRoute,
   AdminProductsRoute: AdminProductsRoute,
   AdminReplenishmentRoute: AdminReplenishmentRoute,
   AdminReturnsRoute: AdminReturnsRoute,
   AdminReviewQueueRoute: AdminReviewQueueRoute,
   AdminRxRequestsRoute: AdminRxRequestsRoute,
   AdminSettingsRoute: AdminSettingsRoute,
+  AdminShopRequestsRoute: AdminShopRequestsRoute,
   AdminSupportRoute: AdminSupportRoute,
   AdminTasksRoute: AdminTasksRoute,
   AdminIndexRoute: AdminIndexRoute,
@@ -1036,6 +1099,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminProductsIdRoute: AdminProductsIdRoute,
   AdminProductsNewRoute: AdminProductsNewRoute,
   AdminPurchasingAlertsRoute: AdminPurchasingAlertsRoute,
+  AdminPurchasingPowerRangesRoute: AdminPurchasingPowerRangesRoute,
   AdminPurchasingSuppliersRoute: AdminPurchasingSuppliersRoute,
   AdminReportsCustomerIdRoute: AdminReportsCustomerIdRoute,
   AdminPurchasingIndexRoute: AdminPurchasingIndexRoute,

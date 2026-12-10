@@ -44,18 +44,23 @@ export function useLoad(loader, deps = []) {
   return { ...state, reload: run, setData };
 }
 
+export const SM_VIEW = ["VIEW_PURCHASING", "PURCHASE_REVIEW", "MARK_NA"];
+
 const TABS = [
-  { label: "Super Masters", to: "/purchasing", permission: "VIEW_PURCHASING", match: (p) => p === "/purchasing" || p === "/purchasing/" || p.startsWith("/purchasing/super-masters") },
+  // Manual 22: owners, reviewers (PURCHASE_REVIEW), the Super Masters & N/A person (MARK_NA) and purchase.
+  { label: "Super Masters", to: "/purchasing/super-masters", permission: SM_VIEW, match: (p) => p === "/purchasing" || p === "/purchasing/" || p.startsWith("/purchasing/super-masters") },
+  { label: "Power ranges", to: "/purchasing/power-ranges", permission: SM_VIEW, match: (p) => p.startsWith("/purchasing/power-ranges") },
   { label: "Product Masters", to: "/purchasing/product-masters", permission: "VIEW_PURCHASING", match: (p) => p.startsWith("/purchasing/product-masters") || p.startsWith("/purchasing/orders/new") },
   { label: "Orders", to: "/purchasing/orders", permission: ["VIEW_PURCHASE_ORDERS", "VIEW_PURCHASING"], match: (p) => (p.startsWith("/purchasing/orders") && !p.startsWith("/purchasing/orders/new")) || p.startsWith("/purchasing/suppliers") },
   { label: "Alerts", to: "/purchasing/alerts", permission: "VIEW_PURCHASING", match: (p) => p.startsWith("/purchasing/alerts"), badge: true },
 ];
 
 // crumbs: [{ label, to?, params? }] — where you are, e.g. Super Masters › M05 › AIRSMART 1.56.
-export function PurchasingShell({ icon: Icon, title, subtitle, actions, crumbs, children }) {
+// live: the page reads the real backend (Super Masters, Power ranges), so no "Design preview" note.
+export function PurchasingShell({ icon: Icon, title, subtitle, actions, crumbs, children, live = false }) {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const [alertCount, setAlertCount] = useState(0);
-  useEffect(() => { getAlertCount().then(setAlertCount).catch(() => {}); }, [pathname]);
+  useEffect(() => { if (hasPermission("VIEW_PURCHASING")) getAlertCount().then(setAlertCount).catch(() => {}); }, [pathname]);
 
   return (
     <>
@@ -99,7 +104,7 @@ export function PurchasingShell({ icon: Icon, title, subtitle, actions, crumbs, 
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
-      {IS_MOCK && (
+      {IS_MOCK && !live && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[12px] text-amber-900">
           <FlaskConical size={13} className="shrink-0" />
           <span><b>Design preview.</b> Sample data only — not connected to the backend yet. Changes reset on reload.</span>

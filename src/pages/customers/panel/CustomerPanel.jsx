@@ -337,19 +337,40 @@ function LedgerTab({ c, onPayment }) {
 // ---------- City-exclusive (manual 14) ----------
 function ShopExclusives({ c }) {
   const [list, setList] = useState(null);
-  useEffect(() => { customerService.getShopExclusives(c._id).then((r) => setList(r.data?.list || [])).catch(() => setList([])); }, [c._id]);
-  if (!list || !list.length) return null;
+  const [hidden, setHidden] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    customerService.getShopExclusives(c._id).then((r) => setList(r.data?.list || [])).catch(() => setList([]));
+    customerService.getShopHiddenProducts(c._id).then((r) => setHidden(r.data || null)).catch(() => setHidden(null));
+  }, [c._id]);
   return (
-    <Card title="City-exclusive" note={`Products only this shop may order in ${list[0].city}. Managed in Customers › City Exclusives.`}>
-      <ul className="divide-y divide-slate-100">
-        {list.map((x) => (
-          <li key={x._id} className="py-2 flex justify-between gap-3 text-[13px]">
-            <span><b className="text-slate-800">{x.product?.name}</b>{x.product?.code ? <span className="text-slate-400"> · {x.product.code}</span> : null}</span>
-            <span className="text-[12px] text-slate-500 text-right">{x.city} · {x.at ? `${x.given}, ${dmy(x.at)}` : x.given}</span>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <>
+      {list && list.length > 0 && (
+        <Card title="City-exclusive" note={`Products this shop may see in ${list[0].city} while other shops there do not. Managed in Customers › City Exclusives.`}>
+          <ul className="divide-y divide-slate-100">
+            {list.map((x) => (
+              <li key={x._id} className="py-2 flex justify-between gap-3 text-[13px]">
+                <span><b className="text-slate-800">{x.product?.name}</b>{x.product?.code ? <span className="text-slate-400"> · {x.product.code}</span> : null}{x.shops > 1 ? <span className="text-slate-400"> · shared with {x.shops - 1} other shop{x.shops > 2 ? "s" : ""}</span> : null}</span>
+                <span className="text-[12px] text-slate-500 text-right">{x.city} · {x.at ? `${x.given}, ${dmy(x.at)}` : x.given}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {hidden && hidden.count > 0 && (
+        <div className="text-[13px] text-slate-600 px-1">
+          <button type="button" className="font-semibold text-blue-600 hover:underline" onClick={() => setOpen((o) => !o)}>{hidden.count} product{hidden.count === 1 ? "" : "s"} hidden in this city (City Exclusives)</button>
+          <span className="text-[12px] text-slate-400"> · staff only; the shop does not see them</span>
+          {open && (
+            <ul className="mt-1.5 space-y-0.5 text-[12px]">
+              {hidden.list.map((h, i) => (
+                <li key={i}><b className="text-slate-700">{h.product}</b>{h.code ? ` · ${h.code}` : ""} · {h.city}{h.holders.length ? ` · held by ${h.holders.join(", ")}` : ""}{h.holders_other_business ? ` · ${h.holders.length ? "and " : ""}${h.holders_other_business} shop${h.holders_other_business === 1 ? "" : "s"} of the other business` : ""}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

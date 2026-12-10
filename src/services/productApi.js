@@ -9,6 +9,20 @@ export const brandApi = {
 };
 
 export const productApi = {
+  // Products list by item code (manual 21.1), brand cards, Export stock.
+  listProducts: (params = {}) => makeRequestAuth("get", "/admin/products/list", params),
+  productBrands: () => makeRequestAuth("get", "/admin/products/brands"),
+  // Matrix & stock (manual 21.3)
+  rangeOverview: (id) => makeRequestAuth("get", `/admin/products/${id}/overview`),
+  setRangeDescription: (id, description) => makeRequestAuth("post", `/admin/products/${id}/description`, { description }),
+  setMasterToAverage: (id, months, keepMonths) => makeRequestAuth("post", `/admin/products/${id}/set-master-average`, { months, keep_months: keepMonths }),
+  stockMatrix: (id, place) => makeRequestAuth("get", `/admin/products/${id}/matrix`, { place }),
+  powerDetail: (id, power) => makeRequestAuth("get", `/admin/products/${id}/power`, power),
+  correctStock: (id, data) => makeRequestAuth("post", `/admin/products/${id}/correct-stock`, data),
+  setPowerNA: (id, data) => makeRequestAuth("post", `/admin/products/${id}/na`, data),
+  naPerson: () => makeRequestAuth("get", "/admin/products/na-person"),
+  setNaPerson: (userId) => makeRequestAuth("post", "/admin/products/na-person", { userId }),
+  exportStock: (params = {}) => downloadFileAuth(`/admin/products/export-stock?${new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()}`, "stock.xlsx"),
   createProduct: (data) => makeRequestAuth("post", "/admin/product/create", data),
   updateProduct: (id, data) => makeRequestAuth("put", `/admin/product/update/${id}`, data),
   updateMatrix: (data) => makeRequestAuth("post", "/admin/product/matrix", data),

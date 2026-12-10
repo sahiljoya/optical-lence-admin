@@ -36,9 +36,11 @@ export const customerService = {
   getCityExclusives: (params = {}) => makeRequestAuth("get", "/admin/city-exclusives", params),
   getExclusiveCities: () => makeRequestAuth("get", "/admin/city-exclusives/cities"),
   getExclusiveProducts: (params = {}) => makeRequestAuth("get", "/admin/city-exclusives/products", params),
-  previewExclusive: (shopId) => makeRequestAuth("get", "/admin/city-exclusives/preview", { shop_id: shopId }),
-  giveExclusive: (data) => makeRequestAuth("post", "/admin/city-exclusives", data),
-  removeExclusive: (id, reason) => makeRequestAuth("post", `/admin/city-exclusives/${id}/remove`, { reason }),
+  exclusiveCityShops: (city, productId) => makeRequestAuth("get", "/admin/city-exclusives/shops", { city, product_id: productId }),
+  saveExclusive: (data) => makeRequestAuth("post", "/admin/city-exclusives", data),
+  setExclusiveActive: (id, active) => makeRequestAuth("post", `/admin/city-exclusives/${id}/active`, { active }),
+  removeExclusive: (id, reason = "") => makeRequestAuth("post", `/admin/city-exclusives/${id}/remove`, { reason }),
+  getShopHiddenProducts: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/hidden-products`),
   getShopExclusives: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/exclusives`),
 
   // Calls and follow-ups (manual 13)

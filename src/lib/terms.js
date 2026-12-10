@@ -11,8 +11,12 @@ export const PRICE_GRADES = [
 
 const PRICE_GRADE_LABEL = Object.fromEntries(PRICE_GRADES.map((g) => [g.value, g.label]));
 
+// Lists made later in Price List Management (manual 20) are learnt as screens load them.
+const LEARNT = {};
+export const learnPriceLists = (lists = []) => { lists.forEach((l) => { if (l?.key) LEARNT[l.key] = l.name; }); };
+
 export const priceGradeLabel = (tier, fallback = "—") =>
-  PRICE_GRADE_LABEL[tier] || (tier ? String(tier) : fallback);
+  PRICE_GRADE_LABEL[tier] || LEARNT[tier] || (tier ? String(tier) : fallback);
 
 // Lens type. Stored values stay as they are; Progressive is called "Progressive (V2)" on screen.
 export const LENS_TYPES = [

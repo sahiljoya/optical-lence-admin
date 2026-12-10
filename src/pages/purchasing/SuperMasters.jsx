@@ -1,82 +1,178 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Upload, Lock, ChevronRight, BellRing } from "lucide-react";
-import { listSuperMasters } from "@/services/purchaseApi";
-import { hasPermission } from "@/lib/permissions";
-import { PurchasingShell, Loading, Empty, ErrorNote, Pill, useLoad, btnPrimary, thCls, tdCls, tableHead, fmtDate } from "./shared";
-import { UploadSuperMasterModal } from "./UploadSuperMasterModal";
+import { Lock, Plus, FileSpreadsheet, FileText, ChevronRight, Info, RotateCcw } from "lucide-react";
+import { superMasterApi } from "@/services/superMasterApi";
+import { notify } from "@/lib/notify";
+import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
+import { PurchasingShell, Loading, Empty, ErrorNote, Pill, btnPrimary, btnSecondary, thCls, tdCls, tableHead, fmtDate, fmtNum, inputCls, Modal } from "./shared";
+import { AddSuperMasterModal } from "./AddSuperMasterModal";
 
-// The first page of Purchasing: every Super Master, and the button to upload one.
-export function SuperMasters() {
-  const { data, loading, error } = useLoad(listSuperMasters);
-  const [uploading, setUploading] = useState(false);
+// Manual 22.3 Super Masters list (simulator of 1 Dec): boxes per kind and who can edit, tabs
+// Single vision / KT / Progressive (V2) (KT and Progressive masters are shared), Removed (N),
+// Excel / PDF of the whole list, search by code or name.
+const TABS = [
+  { id: "sv", label: "Single vision" },
+  { id: "kt", label: "KT" },
+  { id: "prog", label: "Progressive (V2)" },
+];
+
+const Kpi = ({ label, value, hint, warn }) => (
+  <div className={`rounded-xl border px-4 py-3 ${warn ? "bg-amber-50 border-amber-200" : "bg-white border-slate-200"}`}>
+    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</div>
+    <div className="text-[22px] font-bold text-slate-900 leading-tight mt-0.5">{value}</div>
+    {hint && <div className="text-[12px] text-slate-500 mt-0.5">{hint}</div>}
+  </div>
+);
+
+export function LinkedModal({ id, code, onClose }) {
+  const [rows, setRows] = useState(null);
   const navigate = useNavigate();
-  const canUpload = hasPermission("MANAGE_SUPER_MASTER");
-  const masters = data || [];
+  useEffect(() => { superMasterApi.detail(id).then((d) => setRows(d.linked)).catch((e) => { notify.error(e.message); onClose(); }); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Modal title={`Product Masters linked to ${code}`} subtitle={rows ? `${rows.length} made from this Super Master.` : ""} onClose={onClose} footer={<button type="button" className={btnSecondary} onClick={onClose}>Close</button>}>
+      {!rows ? <Loading /> : rows.length === 0 ? <Empty>None yet.</Empty> : (
+        <ul className="divide-y divide-slate-100">
+          {rows.map((r) => (
+            <li key={r.product_id}>
+              <button type="button" onClick={() => navigate({ to: "/products/$id", params: { id: r.product_id } })} className="w-full text-left py-2 flex items-center gap-3 hover:bg-slate-50 rounded-lg px-2 cursor-pointer">
+                <span className="flex-1 min-w-0"><b className="text-[13px] text-slate-900">{r.product}</b><span className="block text-[12px] text-slate-500">{[r.item_code, r.range_code, `uses version ${r.version_used}`].filter(Boolean).join(" · ")}</span></span>
+                <span className="text-[13px] font-semibold tabular-nums">{fmtNum(r.total)} pieces</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Modal>
+  );
+}
+
+export function SuperMasters() {
+  const navigate = useNavigate();
+  const [tab, setTab] = useState("sv");
+  const [q, setQ] = useState("");
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+  const [shown, setShown] = useState(PAGE_STEP);
+  const [adding, setAdding] = useState(false);
+  const [linked, setLinked] = useState(null);
+  const [busy, setBusy] = useState("");
+
+  const load = () => {
+    setError("");
+    return superMasterApi.list(tab, q.trim()).then(setData).catch((e) => setError(e.message || "Could not load."));
+  };
+  useEffect(() => { setShown(PAGE_STEP); const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [tab, q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rights = data?.rights || {};
+  const counts = data?.counts || {};
+  const list = data?.list || [];
   const open = (id) => navigate({ to: "/purchasing/super-masters/$id", params: { id } });
+  const dl = async (format) => { setBusy(format); try { await superMasterApi.exportList(format); } catch (e) { notify.error(e.message); } setBusy(""); };
+  const bringBack = async (row) => {
+    try { const r = await superMasterApi.restore(row.id); notify.success(`${row.code} is back`); setTab(r.kind === "sv" ? "sv" : r.kind); } catch (e) { notify.error(e.message); }
+  };
 
   return (
     <PurchasingShell
-      icon={Upload}
+      live
+      icon={Lock}
       title="Super Masters"
-      subtitle="Open a Super Master to see its Product Masters or to make a new one."
-      actions={canUpload && <button type="button" className={btnPrimary} onClick={() => setUploading(true)}><Upload size={15} /> Upload Super Master</button>}
+      subtitle="Every Super Master in one place, by name: single vision, KT (the older progressive) and progressive (V2). Click one to open its full matrix or download it."
+      actions={rights.edit && <button type="button" className={`${btnPrimary} px-4`} onClick={() => setAdding(true)}><Plus size={15} /> Add a Super Master</button>}
     >
-      <div className="mb-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[12px] text-slate-600">
-        <Lock size={14} className="mt-0.5 shrink-0 text-slate-500" />
-        <span>A Super Master is the standard mix of powers for a range. It comes from an Excel or PDF file and cannot be edited — to change it, upload a new file.</span>
+      <div className="mb-4 flex items-start gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-[12.5px] text-blue-900">
+        <Info size={15} className="mt-0.5 shrink-0" />
+        <div>
+          <b>How Super Masters are kept.</b> A Super Master is the ratio of how much of each power to keep; it drives every purchase order.
+          Only the person an owner names in Access (<b>Super Masters &amp; N/A</b>) edits them. Owners and reviewers see every version and approve when the linked Product Masters follow a change.
+          The purchase team views them and suggests a change as a Task{data?.purchase_owner ? ` to ${data.purchase_owner}` : ""}. A master written for an index or diameter is used only for products with that index and diameter.
+        </div>
       </div>
 
-      {loading && !data && <Loading />}
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {data && (
-        <div className="vw-card overflow-hidden">
-          {masters.length === 0 ? <Empty>No Super Masters yet. Upload the first file.</Empty> : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[760px]" style={{ borderCollapse: "collapse" }}>
-                <thead style={tableHead}>
-                  <tr>
-                    <th className={thCls}>Super Master</th>
-                    <th className={thCls}>Lens type</th>
-                    <th className={thCls}>Index · Dia</th>
-                    <th className={`${thCls} text-right`}>Product Masters</th>
-                    <th className={thCls}>Last upload</th>
-                    <th className={thCls}><span className="sr-only">Open</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {masters.map((m) => (
-                    <tr key={m.id} onClick={() => open(m.id)} className="border-b border-slate-100 last:border-0 hover:bg-blue-50/40 cursor-pointer">
-                      <td className={tdCls}>
-                        <button type="button" onClick={(e) => { e.stopPropagation(); open(m.id); }} className="font-bold text-blue-700 hover:underline text-left">{m.code} · {m.title}</button>
-                        <div className="text-[11px] text-slate-500 tabular-nums">{m.range_text}</div>
-                      </td>
-                      <td className={tdCls}>{m.lens_types.join(", ")}</td>
-                      <td className={tdCls}>{m.index ?? "Any"} · {m.diameter ? `${m.diameter} mm` : "Any"}</td>
-                      <td className={`${tdCls} text-right`}>
-                        <span className="tabular-nums font-semibold text-slate-900">{m.product_masters}</span>
-                        {m.alerts > 0 && <span className="ml-2"><Pill tone="red"><BellRing size={11} className="mr-1" />{m.alerts} alert</Pill></span>}
-                      </td>
-                      <td className={tdCls}>
-                        <div className="text-slate-800 truncate max-w-[200px]" title={m.file_name}>v{m.version} · {m.file_name}</div>
-                        <div className="text-[11px] text-slate-500">{m.uploaded_by} · {fmtDate(m.uploaded_at)}</div>
-                      </td>
-                      <td className={`${tdCls} text-right`}><ChevronRight size={18} className="text-slate-400 inline" /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+        <Kpi label="Single vision" value={counts.sv ?? "—"} hint={`${counts.from_files?.sv ?? 0} from files`} />
+        <Kpi label="KT" value={counts.kt ?? "—"} hint={`${counts.from_files?.kt ?? 0} KT / progressive from files`} warn />
+        <Kpi label="Progressive (V2)" value={counts.prog ?? "—"} hint="KT masters count here too" warn />
+        <Kpi label="Who can edit" value={<span className="text-[15px]">Super Masters &amp; N/A person</span>} hint="Owners and reviewers approve; purchase suggests by Task" />
+      </div>
+
+      {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
+
+      <div className="vw-card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100">
+          {tab === "removed" ? (
+            <button type="button" className={btnSecondary + " px-3"} onClick={() => setTab("sv")}><RotateCcw size={14} /> Back to the masters</button>
+          ) : (
+            <div role="tablist" className="inline-flex flex-wrap rounded-lg bg-slate-100 p-1 gap-1">
+              {TABS.map((t) => (
+                <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
+                  className={`h-8 px-3 rounded-md text-[12.5px] font-semibold cursor-pointer ${tab === t.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
+                  {t.label} <span className="ml-1 text-slate-400">{counts[t.id] ?? ""}</span>
+                </button>
+              ))}
             </div>
           )}
+          {tab !== "removed" && counts.removed > 0 && <button type="button" className={btnSecondary + " px-3"} onClick={() => setTab("removed")}>Removed ({counts.removed})</button>}
+          <span className="flex-1" />
+          <button type="button" className={btnSecondary + " px-3"} disabled={!!busy} onClick={() => dl("xlsx")}><FileSpreadsheet size={14} /> Excel</button>
+          <button type="button" className={btnSecondary + " px-3"} disabled={!!busy} onClick={() => dl("pdf")}><FileText size={14} /> PDF</button>
+          <input className={inputCls + " max-w-[240px]"} placeholder="Code or name" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Super Masters" />
         </div>
-      )}
 
-      {uploading && (
-        <UploadSuperMasterModal
-          onClose={() => setUploading(false)}
-          onSaved={(saved) => { setUploading(false); open(saved.id); }}
-        />
-      )}
+        {!data && !error && <Loading />}
+        {data && list.length === 0 && <Empty>{tab === "removed" ? "No removed masters." : q ? "None found." : "No Super Masters here yet."}</Empty>}
+        {data && list.length > 0 && tab === "removed" && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[760px]" style={{ borderCollapse: "collapse" }}>
+              <thead style={tableHead}><tr><th className={thCls}>Code</th><th className={thCls}>Name</th><th className={thCls}>Removed</th><th className={thCls}>Reason</th><th className={thCls} /></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {list.slice(0, shown).map((r) => (
+                  <tr key={r.id}>
+                    <td className={tdCls}><b>{r.code}</b></td>
+                    <td className={tdCls}>{r.title}<span className="block text-[12px] text-slate-500">{r.kind_text}</span></td>
+                    <td className={tdCls}>{fmtDate(r.removed?.at)}<span className="block text-[12px] text-slate-500">{r.removed?.by_name}</span></td>
+                    <td className={tdCls}>{r.removed?.reason}</td>
+                    <td className={tdCls + " text-right"}>{rights.restore ? <button type="button" className={btnSecondary + " px-3"} onClick={() => bringBack(r)}>Bring back</button> : <span className="text-[12px] text-slate-400">An owner brings it back</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && list.length > 0 && tab !== "removed" && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left min-w-[980px]" style={{ borderCollapse: "collapse" }}>
+              <thead style={tableHead}>
+                <tr>
+                  <th className={thCls}>Code</th><th className={thCls}>Name</th><th className={thCls}>Index · diameter</th><th className={thCls}>From</th>
+                  <th className={thCls + " text-right"}>Powers</th><th className={thCls}>Power range</th><th className={thCls + " text-right"}>Product Masters linked</th><th className={thCls}>Version</th><th className={thCls} />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {list.slice(0, shown).map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => open(r.id)}>
+                    <td className={tdCls}><b>{r.code}</b>{!r.in_use && <span className="block mt-0.5"><Pill tone="grey">Not in use</Pill></span>}</td>
+                    <td className={tdCls}>{r.title}<span className="block text-[12px] text-slate-500">{r.cross ? "cross cylinder · " : ""}{r.rows} rows × {r.cols} columns{r.kind !== "sv" ? ` · ${r.kind_text}` : ""}</span></td>
+                    <td className={tdCls + " text-[12px]"}>{r.index ? r.index : "Any index"} · {r.diameter ? `${r.diameter} mm` : "any diameter"}</td>
+                    <td className={tdCls + " text-[12px]"}>{r.from}<span className="block text-slate-400">{fmtDate(r.from_at)}</span></td>
+                    <td className={tdCls + " text-right tabular-nums"}>{fmtNum(r.powers)}</td>
+                    <td className={tdCls + " text-[12px]"}>{r.power_range ? <>{r.power_range.code}<span className="block text-slate-500">{r.power_range.name}</span></> : <span className="text-amber-700 font-semibold">None yet</span>}</td>
+                    <td className={tdCls + " text-right"}>
+                      <button type="button" className="text-blue-700 font-semibold hover:underline cursor-pointer" onClick={(e) => { e.stopPropagation(); setLinked(r); }}>{fmtNum(r.linked)}</button>
+                    </td>
+                    <td className={tdCls}>v{r.version}{r.follow_waiting && <span className="ml-1"><Pill tone="amber">Update waiting</Pill></span>}</td>
+                    <td className={tdCls + " text-slate-300"}><ChevronRight size={16} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && list.length > 0 && <ShowMore shown={Math.min(shown, list.length)} total={list.length} onMore={() => setShown((s) => s + PAGE_STEP)} onAll={() => setShown(list.length)} noun="masters" />}
+      </div>
+
+      {adding && <AddSuperMasterModal defaultKind={["kt", "prog"].includes(tab) ? tab : "sv"} onClose={() => setAdding(false)} onAdded={(r) => { setAdding(false); navigate({ to: "/purchasing/super-masters/$id", params: { id: r.id }, search: r.open_edit ? { edit: 1 } : {} }); }} />}
+      {linked && <LinkedModal id={linked.id} code={linked.code} onClose={() => setLinked(null)} />}
     </PurchasingShell>
   );
 }

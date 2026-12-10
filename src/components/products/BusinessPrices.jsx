@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { priceListApi } from "@/services/priceListApi";
 // Grade prices of one product for each business (client, 25 Nov 2026): Rajat's and Rahul's
 // businesses keep their own four lists — 2 businesses × 4 grades = 8 prices. Every price is PER
 // PAIR (half a pair = one lens = half the price). A blank box means "Price on request": the shop
@@ -26,15 +29,23 @@ export const pricesPayload = (bp) => {
 const label = (k) => PRICE_GRADES.find((g) => g.value === k)?.label || k;
 
 export function BusinessPrices({ value, onChange }) {
-  const set = (b, k, v) => onChange({ ...value, [b]: { ...value[b], [k]: v.replace(/[^\d.]/g, "") } });
+  // Manual 20: main prices change only for owners and "Edit the main price list", after unlocking
+  // on the Main Price List page. Everyone else sees them read-only (the server checks it too).
+  const [editable, setEditable] = useState(null);
+  useEffect(() => {
+    priceListApi.overview().then((r) => setEditable(!!r.data?.can_edit_main && !!r.data?.unlocked_until && new Date(r.data.unlocked_until) > new Date())).catch(() => setEditable(false));
+  }, []);
+  const ro = editable !== true;
+  const set = (b, k, v) => { if (!ro) onChange({ ...value, [b]: { ...value[b], [k]: v.replace(/[^\d.]/g, "") } }); };
   const copyFirst = () => onChange({ ...value, [BUSINESSES[1]]: { ...value[BUSINESSES[0]] } });
   return (
     <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
         <span className="text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider">Grade prices (per pair ₹)</span>
-        <button type="button" onClick={copyFirst} className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer">Copy {BUSINESSES[0]} prices to {BUSINESSES[1]}</button>
+        {!ro && <button type="button" onClick={copyFirst} className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer">Copy {BUSINESSES[0]} prices to {BUSINESSES[1]}</button>}
       </div>
       <p className="text-[11px] text-slate-500 mb-3">Each business has its own lists. Half a pair (one lens) costs half. Leave a box empty for "Price on request".</p>
+      {ro && editable !== null && <p className="text-[12px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 mb-3">Read-only. Main prices are changed by owners and people given “Edit the main price list”, after unlocking on <Link to="/price-lists" search={{ page: "main" }} className="font-semibold underline">Price List Management › Main Price List</Link>. A new product saved now gets no prices (Price on request).</p>}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[520px] text-[12px]" style={{ borderCollapse: "collapse" }}>
           <thead>
@@ -49,7 +60,7 @@ export function BusinessPrices({ value, onChange }) {
                 <td className="py-1 pr-2 font-semibold text-slate-700 whitespace-nowrap">{b}</td>
                 {GRADE_KEYS.map((k) => (
                   <td key={k} className="py-1 px-1">
-                    <input inputMode="decimal" value={value?.[b]?.[k] ?? ""} onChange={(e) => set(b, k, e.target.value)} placeholder="On request" aria-label={`${b} ${label(k)} price per pair`}
+                    <input inputMode="decimal" readOnly={ro} value={value?.[b]?.[k] ?? ""} onChange={(e) => set(b, k, e.target.value)} placeholder="On request" aria-label={`${b} ${label(k)} price per pair`}
                       className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-emerald-500 placeholder:font-normal placeholder:text-slate-400" />
                   </td>
                 ))}

@@ -1,176 +1,111 @@
-import { useState, useEffect, useMemo } from "react";
-import { 
-  Search, Filter, Download, PackageOpen, ChevronLeft, ChevronRight, 
-  AlertTriangle, Clock, RefreshCw, Zap, CheckCircle2, Truck, 
-  Layers, Boxes, Eye, X
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Search, Download, RefreshCw, X, PackageOpen, ChevronRight, Plus } from "lucide-react";
 import { Link, useSearch } from "@tanstack/react-router";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { OrderActions } from "./components/OrderActions";
 import { orderApi } from "@/services/orderApi";
 import { notify } from "@/lib/notify";
-import { priceGradeLabel } from "@/lib/terms";
 import { hasPermission } from "@/lib/permissions";
+import { inr, num } from "@/lib/format";
 import "@/styles/veriwide.css";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
+import { OrderView } from "./OrderPage";
 
-const STATUS_CONFIG = {
-  pending: { label: "New Order", bg: "bg-blue-100", text: "text-blue-700", border: "border-blue-200" },
-  PLACED: { label: "New Order", bg: "bg-blue-100", text: "text-blue-700", border: "border-blue-200" },
-  awaiting_stock: { label: "Awaiting Stock", bg: "bg-amber-100", text: "text-amber-800", border: "border-amber-300" },
-  AWAITING_STOCK: { label: "Awaiting Stock", bg: "bg-amber-100", text: "text-amber-800", border: "border-amber-300" },
-  confirmed: { label: "Confirmed", bg: "bg-indigo-100", text: "text-indigo-700", border: "border-indigo-200" },
-  CONFIRMED: { label: "Confirmed", bg: "bg-indigo-100", text: "text-indigo-700", border: "border-indigo-200" },
-  blocked: { label: "On Hold", bg: "bg-rose-100", text: "text-rose-700", border: "border-rose-200" },
-  HOLD: { label: "On Hold", bg: "bg-rose-100", text: "text-rose-700", border: "border-rose-200" },
-  processing: { label: "Picking", bg: "bg-orange-100", text: "text-orange-700", border: "border-orange-200" },
-  PICKING: { label: "Picking", bg: "bg-orange-100", text: "text-orange-700", border: "border-orange-200" },
-  packing: { label: "Packing", bg: "bg-cyan-100", text: "text-cyan-700", border: "border-cyan-200" },
-  PACKING: { label: "Packing", bg: "bg-cyan-100", text: "text-cyan-700", border: "border-cyan-200" },
-  shipped: { label: "Dispatched", bg: "bg-purple-100", text: "text-purple-700", border: "border-purple-200" },
-  DISPATCHED: { label: "Dispatched", bg: "bg-purple-100", text: "text-purple-700", border: "border-purple-200" },
-  delivered: { label: "Delivered", bg: "bg-emerald-100", text: "text-emerald-700", border: "border-emerald-200" },
-  DELIVERED: { label: "Delivered", bg: "bg-emerald-100", text: "text-emerald-700", border: "border-emerald-200" },
-  cancelled: { label: "Cancelled", bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200" },
-  CANCELLED: { label: "Cancelled", bg: "bg-slate-100", text: "text-slate-700", border: "border-slate-200" },
+// Orders (manual 17, decisions 30 Nov 2026): every order from the app, salespeople, WhatsApp,
+// phone and walk-ins in one list. Top boxes, tabs, type filter, newest first, 100 at a time.
+// Clicking a row opens the order in a drawer over the list (simulator); Confirm, Cancel and Give a
+// discount are on the order itself. /orders/:id still opens it as its own page.
+const STEP = 100;
+
+const TABS = [
+  ["open", "Open"],
+  ["received", "Waiting"],
+  ["confirmed", "Confirmed"],
+  ["wh", "Warehouse"],
+  ["delivered", "Delivered"],
+  ["cancelled", "Cancelled"],
+  ["all", "All"],
+];
+const TYPES = [["all", "All types"], ["parcel", "Parcel"], ["bulk", "Stock"]];
+
+const STATUS_PILL = {
+  "Waiting for staff": "bg-amber-50 text-amber-800 border-amber-200",
+  Confirmed: "bg-blue-50 text-blue-700 border-blue-200",
+  Picking: "bg-teal-50 text-teal-700 border-teal-200",
+  Packed: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  Delivered: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  Cancelled: "bg-slate-100 text-slate-600 border-slate-200",
+};
+const CHANNEL_PILL = {
+  app: "bg-blue-50 text-blue-700",
+  app_request: "bg-blue-50 text-blue-700",
+  whatsapp: "bg-emerald-50 text-emerald-700",
+  phone: "bg-teal-50 text-teal-700",
 };
 
-function StatusBadge({ status, reason, trackingId, isBackorder, backorderReason }) {
-  const config = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
-  const isAwaiting = status === "AWAITING_STOCK" || status === "awaiting_stock";
+const hhmm = (t) => new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+const ago = (t) => {
+  const m = Math.floor((Date.now() - new Date(t).getTime()) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)} h ago`;
+  return `${new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}, ${hhmm(t)}`;
+};
+const pairsTxt = (p) => (Number.isInteger(p) ? num(p) : String(p));
 
+function Box({ label, value, sub, tone, active, onClick }) {
+  const bar = { warn: "border-l-amber-500", good: "border-l-emerald-500", blue: "border-l-blue-500", violet: "border-l-violet-500", plain: "border-l-slate-300" }[tone];
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className="flex flex-col items-center gap-0.5 sm:gap-1">
-      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] md:text-[11px] font-bold uppercase tracking-wider border ${config.bg} ${config.text} ${config.border}`}>
-        {config.label}
-      </span>
-      {isAwaiting && backorderReason && (
-        <span className="text-[9px] sm:text-[10px] text-amber-700 font-medium max-w-[130px] sm:max-w-[150px] truncate text-center" title={backorderReason}>
-          {backorderReason}
-        </span>
-      )}
-      {(status === "blocked" || status === "HOLD") && reason && (
-        <span className="text-[9px] sm:text-[10px] text-rose-500 font-semibold max-w-[120px] sm:max-w-[140px] truncate text-center" title={reason}>
-          {reason}
-        </span>
-      )}
-      {(status === "shipped" || status === "DISPATCHED") && trackingId && (
-        <span className="text-[8px] sm:text-[9px] text-slate-500 font-mono mt-0.5">{trackingId}</span>
-      )}
-    </div>
+    <Tag
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
+      className={`text-left p-3 sm:p-3.5 rounded-xl border border-l-4 ${bar} bg-white transition-all ${onClick ? "cursor-pointer hover:border-slate-300" : ""} ${active ? "ring-2 ring-blue-500/30 border-blue-300" : "border-slate-200"}`}
+    >
+      <div className="text-[11px] sm:text-[12px] font-semibold text-slate-500">{label}</div>
+      <div className={`text-lg sm:text-2xl font-black mt-0.5 ${tone === "warn" && Number(value) > 0 ? "text-amber-700" : tone === "good" ? "text-emerald-700" : "text-slate-800"}`}>{value}</div>
+      <div className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate">{sub}</div>
+    </Tag>
   );
 }
+
+const Pill = ({ active, onClick, children }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className={`h-8 px-3 rounded-full text-[12px] sm:text-[13px] font-semibold border whitespace-nowrap cursor-pointer ${active ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+  >
+    {children}
+  </button>
+);
 
 export function Orders() {
   // Warehouse, dispatch and customer care never see money (manual section 4).
   const seesMoney = hasPermission("VIEW_PRICES");
-  const [orders, setOrders] = useState([]);
+  // ?q= fills the search (the customer page's "All orders"); ?tab= opens a tab (dashboard links).
+  const route = useSearch({ strict: false }) || {};
+  const [search, setSearch] = useState(route.q ? String(route.q) : "");
+  const [q, setQ] = useState(route.q ? String(route.q) : "");
+  const [tab, setTab] = useState(TABS.some(([k]) => k === route.tab) ? route.tab : "open");
+  const [type, setType] = useState("all");
+  const [data, setData] = useState({ list: [], total: 0, counts: {}, boxes: {}, change_minutes: 60 });
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  // ?q= fills the search (the customer page's "All orders" opens the shop's orders).
-  const routeQ = useSearch({ strict: false })?.q;
-  const [search, setSearch] = useState(routeQ ? String(routeQ) : "");
-  const [debouncedSearch, setDebouncedSearch] = useState(routeQ ? String(routeQ) : "");
-  const [activeTab, setActiveTab] = useState("all");
-  const [filterDate, setFilterDate] = useState("all_time");
-  const [urgentOnly, setUrgentOnly] = useState(false);
+  const pager = useShowMore([tab, type, q], STEP);
+  // ?open=<id> opens that order in the drawer (after New Order places one).
+  const [openId, setOpenId] = useState(route.open ? String(route.open) : null);
 
-  // Pagination State
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [totalOrders, setTotalOrders] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-  const [tabCounts, setTabCounts] = useState({
-    total: 0,
-    awaiting: 0,
-    pending: 0,
-    processing: 0,
-    dispatched: 0,
-    delivered: 0,
-    hold: 0,
-    cancelled: 0,
-    urgent: 0,
-  });
-
-  // Debounce search
   useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedSearch(search.trim());
-      setCurrentPage(1);
-    }, 350);
+    const t = setTimeout(() => setQ(search.trim()), 350);
     return () => clearTimeout(t);
   }, [search]);
 
-  // Reset page when any filter changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeTab, filterDate, urgentOnly, pageSize]);
-
-  // Long list: 50 rows at a time (manual 5.3); back to 50 when a filter or the search changes.
-  const pager = useShowMore([activeTab, filterDate, urgentOnly, debouncedSearch]);
-
-  const fetchOrders = async () => {
+  const load = async () => {
     if (!pager.growing) setLoading(true);
     try {
-      const res = await orderApi.getOrderList({
-        page: 1,
-        limit: pager.limit,
-        status: activeTab,
-        urgentOnly,
-        filterDate,
-        search: debouncedSearch || undefined,
-      });
-      const data = res?.data || {};
-      const rawList = data.list || [];
-      const mapped = rawList.map((o) => {
-        const ownerId = o.customer_id?._id ? String(o.customer_id._id) : null;
-        const placerId = o.placed_by?._id ? String(o.placed_by._id) : null;
-        const placedBy = placerId && placerId !== ownerId ? o.placed_by.name : "Owner";
-        return {
-          id: o.order_number || o._id,
-          dbId: o._id,
-          customer: o.customer_id?.company_name || o.customer_id?.name || "Customer",
-          customerPhone: o.customer_id?.phone || "",
-          city: o.customer_id?.city || "N/A",
-          date: o.createdAt,
-          subtotal: Number(o.subtotal) || 0,
-          gstRate: Number(o.gst_rate) || 0,
-          gstAmount: Number(o.gst_amount) || 0,
-          amount: Number(o.total_amount) || 0,
-          status: o.status,
-          orderType: o.order_type || "parcel",
-          paymentMode: o.payment_mode || "Credit",
-          items: Array.isArray(o.items) ? o.items.length : 0,
-          totalQty: Array.isArray(o.items) ? o.items.reduce((s, it) => s + (it.requested_quantity || 1), 0) : 0,
-          allocatedQty: Array.isArray(o.items) ? o.items.reduce((s, it) => s + (it.allocated_quantity || 0), 0) : 0,
-          isUrgent: !!o.is_urgent,
-          // Over the credit limit (manual 12.1): PENDING / DECLINED block confirming.
-          creditApproval: o.credit_approval?.status || null,
-          urgentSurcharge: Number(o.urgent_surcharge) || 0,
-          isBackorder: !!o.is_stock_wait || (Array.isArray(o.items) && o.items.some((it) => it.is_backorder)),
-          placedBy,
-          trackingId: o.tracking_number || "",
-          deliveryPartner: o.delivery_partner || "DTDC",
-          cartonsCount: Number(o.cartons_count) || 0,
-          cartageCharge: Number(o.cartage_charge) || 0,
-          isCartageFree: !!o.is_cartage_free,
-          shippedWeightKg: Number(o.shipped_weight_kg) || 0,
-          raw: o,
-        };
-      });
-      setOrders(mapped);
-      setTotalOrders(data.total || 0);
-      setTotalPages(data.totalPages || 1);
-      if (data.tabCounts) {
-        setTabCounts(data.tabCounts);
-      }
+      const res = await orderApi.getOrderList({ tab, type, search: q || undefined, limit: pager.limit, page: 1 });
+      setData(res?.data || { list: [], total: 0, counts: {}, boxes: {} });
     } catch (err) {
-      console.error("Could not load orders:", err);
       notify.error(err.message || "Could not load orders");
-      setOrders([]);
-      setTotalOrders(0);
-      setTotalPages(1);
     } finally {
       setLoading(false);
       pager.done();
@@ -178,527 +113,189 @@ export function Orders() {
   };
 
   useEffect(() => {
-    fetchOrders();
-  }, [pager.limit, activeTab, filterDate, urgentOnly, debouncedSearch]);
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pager.limit, tab, type, q]);
 
-  const counts = tabCounts;
+  // The list does not push changes by itself: it reloads when the window comes back into view.
+  useEffect(() => {
+    const onFocus = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onFocus);
+    return () => document.removeEventListener("visibilitychange", onFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pager.limit, tab, type, q]);
 
-  const tabs = [
-    { id: "all", label: "All Orders", count: counts.total },
-    { id: "AWAITING_STOCK", label: "Awaiting Stock", count: counts.awaiting, isWarning: true },
-    { id: "pending", label: "New & Confirmed", count: counts.pending },
-    { id: "processing", label: "Picking / Packing", count: counts.processing },
-    { id: "shipped", label: "Dispatched", count: counts.dispatched },
-    { id: "blocked", label: "On Hold", count: counts.hold },
-    { id: "delivered", label: "Delivered", count: counts.delivered },
-    { id: "cancelled", label: "Cancelled", count: counts.cancelled },
-  ];
-
-  const startIndex = (currentPage - 1) * pageSize;
-  const endIndex = Math.min(currentPage * pageSize, totalOrders);
+  const counts = data.counts || {};
+  const boxes = data.boxes || {};
+  const rows = data.list || [];
+  const bizText = data.business || "both businesses";
 
   const toCsvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-
-  const handleExportCsv = async () => {
+  const handleExport = async () => {
     setExporting(true);
     try {
-      // Fetch matching records directly from backend with active filters and up to 5000 limit
-      const payload = {
-        status: activeTab,
-        urgentOnly,
-        filterDate,
-        search: search || undefined,
-        limit: 5000,
-      };
-
-      const res = await orderApi.getOrderList(payload);
-      const list = res.data?.list || [];
-
-      if (list.length === 0) {
-        notify.warning("No orders found matching the current filters.");
-        setExporting(false);
-        return;
-      }
-
-      const headers = [
-        "Order Number",
-        "Order Date",
-        "Order Time",
-        "Customer / Company Name",
-        "Customer Phone",
-        "City / Destination",
-        "State",
-        "Full Address",
-        "GST Number",
-        "Pricing Tier",
-        "Placed By",
-        "Order Status",
-        "Order Type",
-        "Is Urgent",
-        "Urgent Surcharge (INR)",
-        "Stock Backorder",
-        "Unique Items Count",
-        "Total Ordered Qty (Pcs)",
-        "Total Allocated Qty (Pcs)",
-        "Subtotal (INR)",
-        "GST Rate (%)",
-        "GST Amount (INR)",
-        "Total Amount (INR)",
-        "Payment Mode",
-        "Delivery Partner",
-        "Tracking / AWB Number",
-        "Cartons Count",
-        "Cartage Charge (INR)",
-        "Cartage Free",
-        "Shipped Weight (Kg)",
-      ];
-
-      const rows = [
-        headers,
-        ...list.map((o) => {
-          let dateStr = "";
-          let timeStr = "";
-          if (o.createdAt) {
-            try {
-              const d = new Date(o.createdAt);
-              if (!isNaN(d.getTime())) {
-                dateStr = d.toISOString().slice(0, 10);
-                timeStr = d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
-              }
-            } catch {
-              dateStr = String(o.createdAt);
-            }
-          }
-
-          const statusConfig = STATUS_CONFIG[o.status];
-          const statusLabel = statusConfig?.label || String(o.status || "").replace(/_/g, " ");
-
-          const ownerId = o.customer_id?._id ? String(o.customer_id._id) : null;
-          const placerId = o.placed_by?._id ? String(o.placed_by._id) : null;
-          const placedByName = placerId && placerId !== ownerId ? (o.placed_by?.name || "Staff") : "Owner";
-
-          const totalReqQty = Array.isArray(o.items)
-            ? o.items.reduce((s, it) => s + (Number(it.requested_quantity) || 1), 0)
-            : 0;
-          const totalAllocQty = Array.isArray(o.items)
-            ? o.items.reduce((s, it) => s + (Number(it.allocated_quantity) || 0), 0)
-            : 0;
-          const isBackorder =
-            !!o.is_stock_wait || (Array.isArray(o.items) && o.items.some((it) => it.is_backorder));
-
-          return [
-            o.order_number || o._id || "",
-            dateStr,
-            timeStr,
-            o.customer_id?.company_name || o.customer_id?.name || "Customer",
-            o.customer_id?.phone || "",
-            o.customer_id?.city || "",
-            o.customer_id?.state || "",
-            o.customer_id?.address || "",
-            o.customer_id?.gst_no || "Unregistered",
-            priceGradeLabel(o.customer_id?.pricing_tier, ""),
-            placedByName,
-            statusLabel,
-            String(o.order_type || "parcel").toUpperCase(),
-            o.is_urgent ? "YES (Rush)" : "No",
-            Number(o.urgent_surcharge) || 0,
-            isBackorder ? "YES (Awaiting)" : "No",
-            Array.isArray(o.items) ? o.items.length : 0,
-            totalReqQty,
-            totalAllocQty,
-            Number(o.subtotal) || 0,
-            Number(o.gst_rate) || 0,
-            Number(o.gst_amount) || 0,
-            Number(o.total_amount) || 0,
-            o.payment_mode || "Credit",
-            o.delivery_partner || "—",
-            o.tracking_number || "—",
-            Number(o.cartons_count) || 0,
-            Number(o.cartage_charge) || 0,
-            o.is_cartage_free ? "Yes" : "No",
-            Number(o.shipped_weight_kg) || 0,
-          ];
-        }),
-      ];
-
-      const csvContent = rows.map((r) => r.map(toCsvCell).join(",")).join("\r\n");
-      const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
+      const res = await orderApi.getOrderList({ tab, type, search: q || undefined, limit: 5000, page: 1 });
+      const list = res?.data?.list || [];
+      if (!list.length) { notify.warning("No orders in this view to export."); return; }
+      const headers = ["Order", "Date", "Time", "Customer", "Customer code", "City", "State", "Business", "Phone", "GST number", "Placed by", "Came by", "Type", "Pairs", "Lines", "Status", "Why staff must look", "Their reference", ...(seesMoney ? ["Value before GST (INR)", "GST (INR)", "Total (INR)"] : []), "Courier", "Tracking number"];
+      const out = [headers, ...list.map((o) => {
+        const d = new Date(o.createdAt);
+        return [
+          o.order_number, d.toLocaleDateString("en-CA"), hhmm(d), o.customer?.name, o.customer?.customer_code, o.customer?.city, o.customer?.state, o.customer?.entity, o.customer?.phone, o.customer?.gst_no || "Unregistered",
+          o.placed_by_name, o.channel_label || "—", o.type_label, o.pairs, o.lines, o.status_label, o.reason, o.customer_ref,
+          ...(seesMoney ? [o.subtotal ?? 0, o.gst_amount ?? 0, o.total_amount ?? 0] : []),
+          o.delivery_partner || "—", o.tracking_number || "—",
+        ];
+      })];
+      const blob = new Blob(["﻿" + out.map((r) => r.map(toCsvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const urgentSuffix = urgentOnly ? "-urgent" : "";
-      const dateSuffix = filterDate !== "all_time" ? `-${filterDate}` : "";
-      a.download = `orders-${activeTab}${urgentSuffix}${dateSuffix}-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `orders-${tab}${type !== "all" ? `-${type === "bulk" ? "stock" : type}` : ""}-${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      notify.success(`Exported ${list.length} orders from database to CSV.`);
+      notify.success(`Exported ${list.length} orders.`);
     } catch (err) {
-      console.error("Order CSV export error:", err);
-      notify.error(err.message || "Failed to export orders to CSV.");
+      notify.error(err.message || "Could not export the orders.");
     } finally {
       setExporting(false);
     }
   };
 
+  const openOrder = (o) => setOpenId(o._id);
+  // Esc closes the drawer.
+  useEffect(() => {
+    if (!openId) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") setOpenId(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openId]);
+
   return (
     <>
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between mt-1 sm:mt-2 mb-3 sm:mb-4 gap-3 sm:gap-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between mt-1 sm:mt-2 mb-3 sm:mb-4 gap-3">
         <div className="min-w-0">
-          <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900 flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            Orders & Dispatch
-            <span className="text-[9px] sm:text-[10px] md:text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-              Warehouse Flow
-            </span>
-          </h1>
-          <p className="text-[10px] sm:text-xs md:text-[13px] text-slate-500 mt-0.5 sm:mt-1 truncate sm:whitespace-normal">
-            Track order status, allocate lens stock, manage urgent picks, and handle backorders.
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900">Orders</h1>
+          <p className="text-[12px] sm:text-[13px] text-slate-500 mt-0.5 max-w-2xl">
+            Every order from the app, salespeople, WhatsApp and phone, in one list. Customers can change or cancel for {data.change_minutes ?? 60} minutes after placing.
           </p>
           <BusinessScopeNote subject="orders" />
         </div>
-        <div className="grid grid-cols-3 sm:flex items-center gap-2 w-full sm:w-auto shrink-0">
-          <button 
-            onClick={fetchOrders}
-            disabled={loading}
-            className="flex items-center justify-center gap-1 sm:gap-1.5 vw-btn-secondary h-8 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-xs md:text-[13px] rounded-xl font-medium cursor-pointer"
-            title="Refresh order list"
-          >
-            <RefreshCw size={13} className={`sm:w-3.5 sm:h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+        <div className="flex items-center gap-2 shrink-0">
+          <button type="button" onClick={load} disabled={loading} className="flex items-center gap-1.5 vw-btn-secondary h-9 px-3 text-[12px] sm:text-[13px] rounded-xl font-medium cursor-pointer" title="Load the list again">
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} /> Refresh
           </button>
           {hasPermission("EXPORT_DATA") && (
-            <button 
-              onClick={handleExportCsv}
-              disabled={exporting || loading}
-              className="flex items-center justify-center gap-1 sm:gap-1.5 vw-btn-secondary h-8 sm:h-9 px-2 sm:px-3 text-[11px] sm:text-xs md:text-[13px] rounded-xl font-medium cursor-pointer"
-              title="Export filtered orders to CSV"
-            >
-              <Download size={13} className={`sm:w-3.5 sm:h-3.5 ${exporting ? "animate-bounce" : ""}`} /> 
-              {exporting ? "Exporting..." : "Export"}
+            <button type="button" onClick={handleExport} disabled={exporting || loading} className="flex items-center gap-1.5 vw-btn-secondary h-9 px-3 text-[12px] sm:text-[13px] rounded-xl font-medium cursor-pointer" title="Export this view to CSV">
+              <Download size={14} /> {exporting ? "Exporting…" : "Export"}
             </button>
           )}
           {hasPermission("PLACE_ORDER") && (
-            <Link 
-              to="/orders/new" 
-              className="flex items-center justify-center gap-1 sm:gap-1.5 vw-btn-primary h-8 sm:h-9 px-2.5 sm:px-4 text-[11px] sm:text-xs md:text-[13px] rounded-xl font-semibold cursor-pointer shadow-xs whitespace-nowrap"
-            >
-              + New Order
+            <Link to="/orders/new" className="flex items-center gap-1.5 vw-btn-primary h-9 px-4 text-[12px] sm:text-[13px] rounded-xl font-semibold whitespace-nowrap">
+              <Plus size={15} /> New order
             </Link>
           )}
         </div>
       </div>
 
-      {/* Warehouse Quick KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5 mt-3 sm:mt-5">
-        {/* Total Active Orders */}
-        <div 
-          onClick={() => { setActiveTab("all"); setUrgentOnly(false); }}
-          className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all ${
-            activeTab === "all" && !urgentOnly 
-              ? "bg-blue-50/60 border-blue-400 shadow-xs" 
-              : "bg-white border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] md:text-[12px] font-bold text-slate-500 uppercase tracking-wider">Total Orders</span>
-            <span className="p-1 sm:p-1.5 bg-blue-100 text-blue-600 rounded-lg"><Layers size={13} className="sm:w-3.5 sm:h-3.5" /></span>
-          </div>
-          <div className="text-lg sm:text-xl md:text-2xl font-black text-slate-800 mt-1">{counts.total}</div>
-          <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-400 mt-0.5 truncate">All customer orders</div>
-        </div>
-
-        {/* Awaiting Stock / Backorder (Warehouse Critical Alert) */}
-        <div 
-          onClick={() => { setActiveTab("AWAITING_STOCK"); setUrgentOnly(false); }}
-          className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all ${
-            activeTab === "AWAITING_STOCK" 
-              ? "bg-amber-50 border-amber-500 shadow-xs ring-1 ring-amber-400" 
-              : counts.awaiting > 0 
-                ? "bg-amber-50/40 border-amber-300 hover:border-amber-400" 
-                : "bg-white border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] md:text-[12px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
-              <AlertTriangle size={12} className="text-amber-600 sm:w-3 sm:h-3" /> Awaiting Stock
-            </span>
-            <span className="p-1 sm:p-1.5 bg-amber-200/70 text-amber-800 rounded-lg"><Boxes size={13} className="sm:w-3.5 sm:h-3.5" /></span>
-          </div>
-          <div className="text-lg sm:text-xl md:text-2xl font-black text-amber-900 mt-1">{counts.awaiting}</div>
-          <div className="text-[9px] sm:text-[10px] md:text-[11px] text-amber-700/80 mt-0.5 truncate">Needs stock / BO split</div>
-        </div>
-
-        {/* Ready to Pick */}
-        <div 
-          onClick={() => { setActiveTab("pending"); setUrgentOnly(false); }}
-          className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all ${
-            activeTab === "pending" && !urgentOnly
-              ? "bg-indigo-50 border-indigo-400 shadow-xs" 
-              : "bg-white border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] md:text-[12px] font-bold text-indigo-700 uppercase tracking-wider">Ready to Pick</span>
-            <span className="p-1 sm:p-1.5 bg-indigo-100 text-indigo-600 rounded-lg"><Clock size={13} className="sm:w-3.5 sm:h-3.5" /></span>
-          </div>
-          <div className="text-lg sm:text-xl md:text-2xl font-black text-indigo-900 mt-1">{counts.newOrConfirmed}</div>
-          <div className="text-[9px] sm:text-[10px] md:text-[11px] text-indigo-600/80 mt-0.5 truncate">New & confirmed orders</div>
-        </div>
-
-        {/* Urgent Deliveries */}
-        <div 
-          onClick={() => setUrgentOnly(!urgentOnly)}
-          className={`p-3 sm:p-3.5 rounded-xl border cursor-pointer transition-all ${
-            urgentOnly 
-              ? "bg-rose-50 border-rose-500 shadow-xs ring-1 ring-rose-400" 
-              : counts.urgent > 0 
-                ? "bg-rose-50/30 border-rose-200 hover:border-rose-300" 
-                : "bg-white border-slate-200 hover:border-slate-300"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] md:text-[12px] font-bold text-rose-700 uppercase tracking-wider flex items-center gap-1">
-              <Zap size={12} className="text-rose-500 fill-rose-500 sm:w-3 sm:h-3" /> Urgent Orders
-            </span>
-            <span className="p-1 sm:p-1.5 bg-rose-100 text-rose-600 rounded-lg"><Zap size={13} className="sm:w-3.5 sm:h-3.5" /></span>
-          </div>
-          <div className="text-lg sm:text-xl md:text-2xl font-black text-rose-900 mt-1">{counts.urgent}</div>
-          <div className="text-[9px] sm:text-[10px] md:text-[11px] text-rose-600/80 mt-0.5 truncate">
-            {urgentOnly ? "Active filter (urgent only)" : "Priority rush dispatch"}
-          </div>
-        </div>
+      {/* Top boxes */}
+      <div className={`grid grid-cols-2 ${seesMoney ? "md:grid-cols-5" : "md:grid-cols-4"} gap-2.5 sm:gap-3`}>
+        <Box label="Waiting for staff" value={num(boxes.waiting || 0)} sub="confirm, ask or cancel" tone="warn" active={tab === "received"} onClick={() => setTab("received")} />
+        <Box label="Confirmed" value={num(boxes.confirmed || 0)} sub="stock reserved, to pick" tone="blue" active={tab === "confirmed"} onClick={() => setTab("confirmed")} />
+        <Box label="In the warehouse" value={num(boxes.warehouse || 0)} sub="picking or packed" tone="violet" active={tab === "wh"} onClick={() => setTab("wh")} />
+        <Box label="Delivered today" value={num(boxes.delivered_today || 0)} sub="handed to courier" tone="good" active={tab === "delivered"} onClick={() => setTab("delivered")} />
+        {seesMoney && (
+          <Box label="Ordered today" value={inr(boxes.ordered_today_value || 0)} sub={`${num(boxes.ordered_today_orders || 0)} order${boxes.ordered_today_orders === 1 ? "" : "s"} · ${bizText}`} tone="plain" />
+        )}
       </div>
 
-      {/* Tabs */}
-      <div className="flex overflow-x-auto border-b border-slate-200 mt-4 sm:mt-6 hide-scrollbar gap-1 sm:gap-2">
-        {tabs.map(tab => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => {
-                setActiveTab(tab.id);
-              }}
-              className={`whitespace-nowrap px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-[11px] sm:text-xs md:text-[13px] font-semibold transition-all relative flex items-center gap-1.5 rounded-t-xl cursor-pointer shrink-0 ${
-                isActive 
-                  ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/40" 
-                  : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span className={`text-[9px] sm:text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                tab.isWarning && tab.count > 0
-                  ? "bg-amber-200 text-amber-900 border border-amber-300"
-                  : isActive 
-                    ? "bg-blue-100 text-blue-700" 
-                    : "bg-slate-100 text-slate-500"
-              }`}>
-                {tab.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Filters and Table Card */}
-      <div className="vw-card flex flex-col mt-3 sm:mt-4 overflow-hidden" style={{ padding: 0 }}>
-        
-        {/* Toolbar */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between p-3 sm:p-3.5 gap-2.5 sm:gap-3 border-b border-slate-100 bg-slate-50/50">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 flex-1">
-            {/* Search Input */}
-            <label className="flex items-center gap-2 w-full sm:max-w-[280px] md:max-w-[320px] h-9 px-3 bg-white border border-slate-200 rounded-xl focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/15 shadow-xs transition-all">
-              <Search size={14} className="text-slate-400 shrink-0" />
-              <input 
-                value={search} 
-                onChange={e => setSearch(e.target.value)}
-                className="flex-1 w-full bg-transparent outline-none text-xs sm:text-[13px] text-slate-800 placeholder:text-slate-400" 
-                placeholder="Search order ID, customer, city..." 
-              />
-              {search && (
-                <button onClick={() => setSearch("")} className="text-slate-400 hover:text-slate-600 cursor-pointer">
-                  <X size={14} />
-                </button>
-              )}
-            </label>
-            
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              {/* Urgent Quick Toggle */}
-              <button 
-                onClick={() => setUrgentOnly(!urgentOnly)}
-                className={`h-9 px-3 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors border cursor-pointer shadow-xs shrink-0 flex-1 sm:flex-initial ${
-                  urgentOnly 
-                    ? "bg-rose-500 text-white border-rose-600" 
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                }`}
-              >
-                <Zap size={13} className={urgentOnly ? "text-yellow-300 fill-yellow-300" : "text-rose-500"} />
-                Urgent Only
-              </button>
-
-              {/* Date Range Selector */}
-              <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-                <Filter size={14} className="text-slate-400 hidden sm:block shrink-0" />
-                <Select value={filterDate} onValueChange={setFilterDate}>
-                  <SelectTrigger className="h-9 w-full sm:w-[130px] md:w-[140px] rounded-xl text-[11px] sm:text-xs border-slate-200 bg-white shadow-xs">
-                    <SelectValue placeholder="Date Range" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all_time">All Time</SelectItem>
-                    <SelectItem value="today">Today</SelectItem>
-                    <SelectItem value="this_week">This Week</SelectItem>
-                    <SelectItem value="this_month">This Month</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+      {/* List */}
+      <div className="vw-card flex flex-col mt-4 overflow-hidden" style={{ padding: 0 }}>
+        <div className="p-3 sm:p-3.5 border-b border-slate-100 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TABS.map(([k, l]) => (
+              <Pill key={k} active={tab === k} onClick={() => setTab(k)}>
+                {l}{k !== "all" && <span className={`ml-1.5 text-[11px] ${tab === k ? "text-blue-100" : "text-slate-400"}`}>{num(counts[k] || 0)}</span>}
+              </Pill>
+            ))}
+            <span className="w-px h-6 bg-slate-200 mx-1 hidden sm:block" />
+            {TYPES.map(([k, l]) => <Pill key={k} active={type === k} onClick={() => setType(k)}>{l}</Pill>)}
           </div>
-
+          <label className="flex items-center gap-2 w-full sm:max-w-[300px] h-9 px-3 bg-white border border-slate-200 rounded-xl focus-within:border-blue-500">
+            <Search size={14} className="text-slate-400 shrink-0" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 w-full bg-transparent outline-none text-[13px] text-slate-800 placeholder:text-slate-400" placeholder="Order, shop or reference" />
+            {search && <button type="button" onClick={() => setSearch("")} className="text-slate-400 hover:text-slate-600 cursor-pointer"><X size={14} /></button>}
+          </label>
         </div>
 
-        {/* Table */}
         <div className="overflow-x-auto w-full">
-          <table className="w-full text-left min-w-[760px] sm:min-w-[840px] text-[11px] sm:text-xs md:text-[13px]" style={{ borderCollapse: "collapse" }}>
+          <table className="w-full text-left min-w-[860px] text-[12px] sm:text-[13px]" style={{ borderCollapse: "collapse" }}>
             <thead style={{ background: "var(--soft-bg)", borderBottom: "1px solid var(--divider)" }}>
-              <tr className="text-[9px] sm:text-[10px] md:text-[11px] font-bold text-slate-500 tracking-wider uppercase">
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4">Order & Type</th>
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4">Customer & Destination</th>
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4">Date & Time</th>
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4">Stock / Items</th>
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-center">Status</th>
-                {seesMoney && <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-right">Amount</th>}
-                <th className="py-2.5 sm:py-3 px-3 sm:px-4 text-right">Action</th>
+              <tr className="text-[10px] sm:text-[11px] font-bold text-slate-500 tracking-wider uppercase">
+                <th className="py-2.5 px-3 sm:px-4">Order</th>
+                <th className="py-2.5 px-3 sm:px-4">Customer</th>
+                <th className="py-2.5 px-3 sm:px-4">Placed by</th>
+                <th className="py-2.5 px-3 sm:px-4">Type</th>
+                <th className="py-2.5 px-3 sm:px-4 text-right">Pairs</th>
+                {seesMoney && <th className="py-2.5 px-3 sm:px-4 text-right">Value</th>}
+                <th className="py-2.5 px-3 sm:px-4">Status</th>
+                <th className="w-8" />
               </tr>
             </thead>
             <tbody>
-              {orders.length > 0 ? orders.map((o) => {
-                const isAwaiting = o.status === "AWAITING_STOCK" || o.status === "awaiting_stock";
-                return (
-                  <tr 
-                    key={o.id} 
-                    className={`border-b border-slate-100 transition-colors group ${
-                      o.isUrgent 
-                        ? "bg-rose-50/20 hover:bg-rose-50/40 border-l-4 border-l-rose-500" 
-                        : isAwaiting 
-                          ? "bg-amber-50/15 hover:bg-amber-50/30 border-l-4 border-l-amber-400"
-                          : "hover:bg-slate-50/50"
-                    }`}
-                  >
-                    {/* Order & Type */}
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4">
-                      <div className="font-bold text-blue-600 hover:underline cursor-pointer flex items-center gap-1.5 flex-wrap">
-                        <Link to={`/orders/${o.dbId || o.id}`} className="hover:underline font-mono text-xs sm:text-[13px]">
-                          {o.id}
-                        </Link>
-                        {o.isUrgent && (
-                          <span className="inline-flex items-center gap-0.5 bg-rose-100 text-rose-700 text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-rose-200">
-                            <Zap size={9} className="fill-rose-600 text-rose-600" /> Urgent
-                          </span>
-                        )}
-                        {(o.creditApproval === "PENDING" || o.creditApproval === "DECLINED") && (
-                          <Link to="/approvals" search={{ tab: "over" }} className={`inline-flex items-center gap-0.5 text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border ${o.creditApproval === "PENDING" ? "bg-amber-50 text-amber-800 border-amber-300" : "bg-rose-50 text-rose-700 border-rose-200"}`} title={o.creditApproval === "PENDING" ? "Over the credit limit: waiting for Accounts" : "Accounts declined the over-limit amount"}>
-                            {o.creditApproval === "PENDING" ? "Over limit · Accounts" : "Over limit · Declined"}
-                          </Link>
-                        )}
-                        {(o.isBackorder || o.id.includes("-BO") || isAwaiting) && (
-                          <span className="inline-flex items-center gap-0.5 bg-amber-100 text-amber-800 text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-amber-300" title="Split Backorder - Waiting for arrival">
-                            <Boxes size={9} /> Backorder
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 sm:mt-1 flex items-center gap-2">
-                        <span>By: {o.placedBy || "System"}</span>
-                      </div>
-                    </td>
-
-                    {/* Customer */}
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4">
-                      <div className="font-semibold sm:font-bold text-slate-800 text-[11px] sm:text-xs md:text-[13px]">{o.customer}</div>
-                      <div className="text-[10px] sm:text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-slate-300"></span>
-                        {o.city}
-                      </div>
-                    </td>
-
-                    {/* Date */}
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4 font-medium text-slate-600">
-                      <div className="text-[10px] sm:text-xs md:text-[13px] font-mono">{new Date(o.date).toLocaleDateString("en-IN", { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-                      <div className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-400 mt-0.5">{new Date(o.date).toLocaleTimeString("en-IN", { hour: '2-digit', minute: '2-digit' })}</div>
-                    </td>
-
-                    {/* Stock / Items */}
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4">
-                      <div className="flex flex-col gap-0.5">
-                        <span className="font-semibold text-slate-700 flex items-center gap-1 text-[10px] sm:text-xs md:text-[13px]">
-                          <PackageOpen size={13} className="text-slate-400" />
-                          {o.items} line{o.items > 1 ? "s" : ""}
-                        </span>
-                        <span className="text-[9px] sm:text-[10px] md:text-[11px] text-slate-500">
-                          Total: <strong className="text-slate-700">{o.totalQty || o.items}</strong> pcs
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4 text-center">
-                      <StatusBadge 
-                        status={o.status} 
-                        reason={o.blockReason} 
-                        trackingId={o.trackingId}
-                        isBackorder={o.isBackorder}
-                        backorderReason={o.backorderReason}
-                      />
-                    </td>
-
-                    {/* Amount */}
-                    {seesMoney && (
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4 text-right">
-                      <div className="font-bold text-slate-800 text-[11px] sm:text-xs md:text-[14px] font-mono">
-                        ₹{Number(o.amount || 0).toLocaleString('en-IN')}
-                      </div>
-                      {o.isUrgent && <div className="text-[9px] sm:text-[10px] text-rose-500 font-medium mt-0.5">+ Express Fee</div>}
-                    </td>
-                    )}
-
-                    {/* Action */}
-                    <td className="py-2.5 sm:py-3.5 px-3 sm:px-4 whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end opacity-100 sm:opacity-90 group-hover:opacity-100 transition-opacity">
-                        <OrderActions order={o} onUpdate={fetchOrders} />
-                      </div>
-                    </td>
-                  </tr>
-                );
-              }) : (
+              {rows.map((o) => (
+                <tr key={o._id} onClick={() => openOrder(o)} className="border-b border-slate-100 hover:bg-slate-50/70 cursor-pointer align-top">
+                  <td className="py-3 px-3 sm:px-4">
+                    <Link to={`/orders/${o._id}`} onClick={(e) => { e.stopPropagation(); if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); openOrder(o); } }} className="font-bold text-slate-900 hover:text-blue-600 hover:underline">{o.order_number}</Link>
+                    <div className="text-[11px] text-slate-400 mt-0.5" title={new Date(o.createdAt).toLocaleString("en-IN")}>{ago(o.createdAt)}</div>
+                  </td>
+                  <td className="py-3 px-3 sm:px-4">
+                    <div className="font-semibold text-slate-800">{o.customer?.name}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{[o.customer?.city, o.customer?.owner || o.customer?.entity].filter(Boolean).join(" · ")}</div>
+                  </td>
+                  <td className="py-3 px-3 sm:px-4">
+                    <div className="text-slate-800">{o.placed_by_name || "—"}</div>
+                    {o.channel_label && <span className={`inline-flex mt-1 text-[10px] sm:text-[11px] font-semibold px-1.5 py-0.5 rounded ${CHANNEL_PILL[o.channel] || "bg-slate-100 text-slate-600"}`}>{o.channel_label}</span>}
+                  </td>
+                  <td className="py-3 px-3 sm:px-4 text-slate-700">{o.type_label}</td>
+                  <td className="py-3 px-3 sm:px-4 text-right font-mono text-slate-800">{pairsTxt(o.pairs)}</td>
+                  {seesMoney && <td className="py-3 px-3 sm:px-4 text-right font-mono text-slate-800">{inr(o.subtotal)}</td>}
+                  <td className="py-3 px-3 sm:px-4">
+                    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${STATUS_PILL[o.status_label] || STATUS_PILL.Cancelled}`}>● {o.status_label}</span>
+                    {o.reason && <div className="text-[11px] text-slate-500 mt-1 max-w-[280px]">{o.reason}</div>}
+                    {!o.reason && o.change_until && <div className="text-[11px] text-slate-500 mt-1">Shop can change until {hhmm(o.change_until)}</div>}
+                  </td>
+                  <td className="py-3 pr-3 text-slate-300"><ChevronRight size={16} /></td>
+                </tr>
+              ))}
+              {!rows.length && (
                 <tr>
-                  <td colSpan={7} className="py-12 sm:py-16 text-center text-slate-500">
-                    <PackageOpen size={34} className="mx-auto text-slate-300 mb-2 sm:w-9 sm:h-9" />
-                    <p className="font-semibold text-xs sm:text-sm text-slate-700">No orders found.</p>
-                    <p className="text-[10px] sm:text-xs text-slate-400 mt-1">Try adjusting your filters, search term, or status tab.</p>
-                    {(search || activeTab !== "all" || urgentOnly || filterDate !== "all_time") && (
-                      <button 
-                        onClick={() => {
-                          setSearch("");
-                          setActiveTab("all");
-                          setUrgentOnly(false);
-                          setFilterDate("all_time");
-                        }}
-                        className="mt-3 px-3 py-1.5 text-[11px] sm:text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer"
-                      >
-                        Reset all filters
-                      </button>
-                    )}
+                  <td colSpan={8} className="py-14 text-center text-slate-500">
+                    <PackageOpen size={34} className="mx-auto text-slate-300 mb-2" />
+                    <p className="font-semibold text-sm text-slate-700">{loading ? "Loading…" : "No orders here"}</p>
+                    {!loading && <p className="text-xs text-slate-400 mt-1">Try another tab, type or search.</p>}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-
-        {/* 50 rows at a time: Show 50 more / Show all (manual 5.3) */}
-        <ShowMore shown={orders.length} total={totalOrders} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(totalOrders)} noun="orders" />
-
+        {/* Newest first, 100 at a time */}
+        <ShowMore shown={rows.length} total={data.total || 0} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(data.total)} noun="orders" step={STEP} />
       </div>
+
+      {/* The order, in a drawer over the list */}
+      {openId && (
+        <div className="fixed inset-0 z-[55]" role="dialog" aria-modal="true">
+          <div className="absolute inset-0 bg-slate-900/30" onClick={() => setOpenId(null)} />
+          <aside className="absolute top-0 right-0 bottom-0 w-full sm:w-[min(920px,100%)] bg-white shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+            <OrderView id={openId} drawer onClose={() => setOpenId(null)} onChanged={load} />
+          </aside>
+        </div>
+      )}
     </>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, Loader2, X } from "lucide-react";
 import { customerService } from "@/services/customerService";
+import { priceGradeLabel } from "@/lib/terms";
+import { inr } from "@/lib/format";
 
 // One "choose a shop" box for the whole admin. Only approved, active shops (a shop waiting for
 // approval has nothing to order, return or pay). The list opens when the search box is clicked:
@@ -13,7 +15,10 @@ import { customerService } from "@/services/customerService";
 const PAGE = 10;
 const label = (c) => c?.company_name || c?.name || "Shop";
 
-export function CustomerPicker({ value, onChange, params = {}, placeholder = "Search shop by name, phone, city or code", error, autoFocus = false, disabled = false }) {
+// showTerms (New Order, manual 18): each row also shows grade, free credit and status.
+const STATUS_TONE = { Credit: "bg-emerald-50 text-emerald-700 border-emerald-200", Cash: "bg-sky-50 text-sky-700 border-sky-200", Review: "bg-indigo-50 text-indigo-700 border-indigo-200", Short: "bg-amber-50 text-amber-800 border-amber-200", Hold: "bg-rose-50 text-rose-700 border-rose-200" };
+
+export function CustomerPicker({ value, onChange, params = {}, placeholder = "Search shop by name, phone, city or code", error, autoFocus = false, disabled = false, showTerms = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [list, setList] = useState([]);
@@ -99,11 +104,20 @@ export function CustomerPicker({ value, onChange, params = {}, placeholder = "Se
           <ul className="max-h-60 overflow-y-auto divide-y divide-slate-100">
             {list.map((c) => (
               <li key={c._id}>
-                <button type="button" onClick={() => { setOpen(false); setQ(""); onChange(c); }} className="w-full text-left px-3 py-2 hover:bg-slate-50 text-[13px]">
-                  <b className="text-slate-800">{label(c)}</b>
-                  <span className="text-slate-500">
-                    {c.company_name && c.name ? ` · ${c.name}` : ""}{c.city ? ` · ${c.city}` : ""}{c.customer_code ? ` · ${c.customer_code}` : ""}
+                <button type="button" onClick={() => { setOpen(false); setQ(""); onChange(c); }} className={`w-full text-left px-3 py-2 hover:bg-slate-50 text-[13px] ${showTerms ? "flex items-center gap-2" : ""}`}>
+                  <span className={showTerms ? "flex-1 min-w-0" : ""}>
+                    <b className="text-slate-800">{label(c)}</b>
+                    {showTerms ? (
+                      <span className="block text-[12px] text-slate-500">
+                        {[c.city, priceGradeLabel(c.pricing_tier, ""), c.credit_limit !== undefined ? `${inr(Math.max(0, (c.credit_limit || 0) - (c.used_balance || 0) - (c.open_orders_value || 0)))} credit free` : ""].filter(Boolean).join(" · ")}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500">
+                        {c.company_name && c.name ? ` · ${c.name}` : ""}{c.city ? ` · ${c.city}` : ""}{c.customer_code ? ` · ${c.customer_code}` : ""}
+                      </span>
+                    )}
                   </span>
+                  {showTerms && c.account_status && <span className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${STATUS_TONE[c.account_status] || "bg-slate-50 text-slate-600 border-slate-200"}`}>{c.account_status}</span>}
                 </button>
               </li>
             ))}

@@ -1,4 +1,6 @@
 import {
+  Tag,
+  MessageSquare,
   PhoneCall,
   Glasses,
   MonitorSmartphone,
@@ -100,6 +102,7 @@ export const NAV = [
     badge: "orders",
     children: [
       { key: "new-order", label: "New Order", icon: Plus, to: "/orders/new", perm: "PLACE_ORDER" },
+      { key: "shop-requests", label: "Shop Requests", icon: MessageSquare, to: "/shop-requests", perm: "VIEW_ORDERS", badge: "requests" },
       { key: "rx-requests", label: "RX requests", icon: Glasses, to: "/rx-requests", perm: "VIEW_ORDERS", badge: "rx" },
     ],
   },
@@ -116,11 +119,14 @@ export const NAV = [
         label: "Super Masters",
         icon: Lock,
         to: "/purchasing/super-masters",
-        perm: "VIEW_PURCHASING",
+        // Manual 22: owners, reviewers (PURCHASE_REVIEW), the Super Masters & N/A person, purchase.
+        perm: ["VIEW_PURCHASING", "PURCHASE_REVIEW", "MARK_NA"],
       },
     ],
   },
   { key: "media", label: "Marketing Media", icon: ImageIcon, to: "/media", perm: "VIEW_PRODUCTS" },
+  // Manual 20: one top-level item; salespeople and everyone who may see prices can open it.
+  { key: "pricelists", label: "Price List Management", icon: Tag, to: "/price-lists", perm: "VIEW_PRICES" },
   {
     key: "findlens",
     label: "Find My Lens",
@@ -171,7 +177,7 @@ export const NAV = [
     label: "Purchasing",
     icon: ShoppingCart,
     to: "/purchasing",
-    perm: ["VIEW_PURCHASING", "VIEW_PURCHASE_ORDERS"],
+    perm: ["VIEW_PURCHASING", "VIEW_PURCHASE_ORDERS", "PURCHASE_REVIEW", "MARK_NA"],
   },
   {
     key: "returns",

@@ -1,3 +1,4 @@
+import { usePriceLists } from "@/hooks/usePriceLists";
 import { useState, useEffect } from "react";
 import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { CustomerOverview, AddPayment } from "./overview/CustomerOverview";
@@ -55,6 +56,8 @@ export function CustomerDetails() {
   const isAccounts = userRole === "accounts";
 
   const [data, setData] = useState(null);
+  // The shop's business's main price lists (manual 20), for the Price grade box.
+  const gradeOpts = usePriceLists(data?.customer?.entity || data?.entity);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(null);
 
@@ -1075,7 +1078,7 @@ export function CustomerDetails() {
                   <div>
                     <label className="block text-[12px] font-semibold text-slate-700 mb-1">Price grade</label>
                     <select value={editForm.pricing_tier} onChange={e => setEditForm({...editForm, pricing_tier: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-white focus:outline-none focus:border-blue-500">
-                      {PRICE_GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+                      {gradeOpts.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                     </select>
                   </div>
                   <div>

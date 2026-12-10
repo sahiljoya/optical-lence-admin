@@ -9,26 +9,27 @@ export const PAGE_STEP = 50;
 // How many rows a list asks the server for. Starts at 50; "Show 50 more" adds 50, "Show all"
 // asks for every row. When a filter or the search changes (resetKeys) it goes back to 50.
 // `growing` is true while more rows load, so the page can keep the rows it already shows.
-export function useShowMore(resetKeys = []) {
-  const [limit, setLimit] = useState(PAGE_STEP);
+// `step`: rows per load (50; the Orders list uses 100, as the simulator does).
+export function useShowMore(resetKeys = [], step = PAGE_STEP) {
+  const [limit, setLimit] = useState(step);
   const [growing, setGrowing] = useState(false);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
-    setLimit(PAGE_STEP);
+    setLimit(step);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, resetKeys);
   return {
     limit,
     growing,
-    more: () => { setGrowing(true); setLimit((l) => l + PAGE_STEP); },
-    all: (total) => { setGrowing(true); setLimit(Math.max(Number(total) || 0, PAGE_STEP)); },
+    more: () => { setGrowing(true); setLimit((l) => l + step); },
+    all: (total) => { setGrowing(true); setLimit(Math.max(Number(total) || 0, step)); },
     done: () => setGrowing(false),
   };
 }
 
 // `compact`: for a narrow column (always stacked).
-export function ShowMore({ shown, total, onMore, onAll, loading = false, noun = "", compact = false }) {
+export function ShowMore({ shown, total, onMore, onAll, loading = false, noun = "", compact = false, step = PAGE_STEP }) {
   if (!total || shown >= total) {
     if (!total) return null;
     return (
@@ -37,7 +38,7 @@ export function ShowMore({ shown, total, onMore, onAll, loading = false, noun = 
       </div>
     );
   }
-  const next = Math.min(PAGE_STEP, total - shown);
+  const next = Math.min(step, total - shown);
   return (
     <div className={`px-4 py-3 border-t border-slate-100 flex flex-col gap-2 ${compact ? "" : "sm:flex-row sm:items-center sm:gap-3"}`}>
       <span className="text-[12px] sm:text-[13px] text-slate-500 flex-1">

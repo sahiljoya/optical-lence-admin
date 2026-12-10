@@ -1,247 +1,178 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Loader2, Plus, Search, X } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 import { customerService } from "@/services/customerService";
 import { notify } from "@/lib/notify";
+import { useConfirm } from "@/hooks/useConfirm";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
-import { CustomerPicker } from "@/components/customers/CustomerPicker";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import "@/styles/veriwide.css";
 
-// Customers › City Exclusives (manual 14): one shop gets a product for its whole city; every other
-// shop there (both businesses) sees it as "City-exclusive to another shop" and cannot order it.
-// Owners and Accounts give and remove; everyone who sees customers can look.
-const fmt = (ms) => (ms ? new Date(ms).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "");
-const th = "py-2.5 px-3 text-left text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-500 font-semibold";
-const td = "py-2.5 px-3 align-top";
-const btn = "h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap";
-const label = "block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1";
+// Customers › City Exclusives (manual 14, Rajat's design of 30 Nov 2026): choose a city and a
+// product, tick the shops allowed to see it, Save. Every other shop in that city (both businesses)
+// does not see the product at all. Rules can be deactivated (paused), activated or deleted.
+// Staff see and tick only shops of businesses they can see.
+const SHOW = [["all", "Active and inactive"], ["active", "Active"], ["inactive", "Inactive"], ["deleted", "Deleted"]];
+const inp = "h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13px] focus:outline-none focus:border-blue-500 w-full";
+const btn = "h-9 px-3.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
+const th = "px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500 whitespace-nowrap";
+const td = "px-3 py-2.5 align-top";
+const when = (ms) => (ms ? new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+const Lbl = ({ children }) => <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{children}</span>;
 
-// Products not yet exclusive in the city: opens on click, 10 at a time, server search.
-function ProductChooser({ city, value, onChange }) {
-  const [open, setOpen] = useState(false);
+// Product chooser: server search, 10 at a time.
+function ProductBox({ city, value, onChange }) {
   const [q, setQ] = useState("");
-  const [data, setData] = useState({ list: [], hasMore: false, page: 1 });
-  const [loading, setLoading] = useState(false);
-  const req = useRef(0);
-  const load = async (page, text, append) => {
-    const id = ++req.current;
-    setLoading(true);
-    try {
-      const r = await customerService.getExclusiveProducts({ city, q: text.trim() || undefined, page });
-      if (id !== req.current) return;
-      setData((prev) => ({ ...r.data, list: append ? [...prev.list, ...r.data.list] : r.data.list }));
-    } catch { if (id === req.current) setData({ list: [], hasMore: false, page: 1 }); }
-    finally { if (id === req.current) setLoading(false); }
-  };
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState([]);
+  const seq = useRef(0);
   useEffect(() => {
-    if (!open || value) return undefined;
-    const t = setTimeout(() => load(1, q, false), q ? 300 : 0);
+    if (!open) return undefined;
+    const t = setTimeout(() => {
+      const n = ++seq.current;
+      customerService.getExclusiveProducts({ city, q: q.trim() || undefined }).then((r) => { if (n === seq.current) setList(r.data?.list || []); }).catch(() => setList([]));
+    }, q ? 250 : 0);
     return () => clearTimeout(t);
-  }, [open, q, city, !!value]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (value) {
-    return (
-      <div className="flex items-center justify-between gap-2 h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-[13px]">
-        <span className="truncate"><b>{value.name}</b>{value.code ? <span className="text-slate-400"> · {value.code}</span> : null}</span>
-        <button type="button" onClick={() => onChange(null)} className="text-[12px] font-semibold text-blue-600 hover:underline shrink-0">Change</button>
-      </div>
-    );
-  }
+  }, [q, open, city]);
+  if (value) return <div className="flex items-center justify-between h-10 px-3 rounded-lg border border-slate-200 bg-slate-50 text-[13px]"><span className="truncate"><b>{value.name}</b>{value.range ? ` · ${value.range}` : ""} · <span className="font-mono">{value.code}</span></span><button type="button" onClick={() => onChange(null)} className="text-[12px] font-semibold text-blue-600 shrink-0 ml-2">Change</button></div>;
   return (
     <div className="relative">
-      <Search size={14} className="absolute left-3 top-3 text-slate-400" />
-      <input value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} placeholder="Search product by brand, name or code"
-        className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-200 text-[13px] focus:outline-none focus:border-blue-500" />
+      <input value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} placeholder="Search product (brand, name or code)" className={inp} />
       {open && (
-        <div className="absolute z-10 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
-          {data.list.map((p) => (
-            <button key={p._id} type="button" onClick={() => { onChange(p); setOpen(false); }} className="w-full text-left px-3 py-2 text-[13px] hover:bg-slate-50 border-b border-slate-50">
-              <b className="text-slate-800">{p.name}</b><span className="text-slate-400 text-[12px]">{[p.code, p.type, p.range].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
-            </button>
-          ))}
-          {loading && <div className="px-3 py-2 text-[12px] text-slate-400"><Loader2 size={13} className="inline animate-spin mr-1" />Loading…</div>}
-          {!loading && !data.list.length && <div className="px-3 py-2 text-[12px] text-slate-500">No product found (products already exclusive in this city are not offered).</div>}
-          {data.hasMore && !loading && <button type="button" onClick={() => load(data.page + 1, q, true)} className="w-full px-3 py-2 text-[12px] font-semibold text-blue-600 hover:bg-slate-50">Load more</button>}
+        <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-64 overflow-y-auto">
+          {list.map((p) => <button key={p._id} type="button" onClick={() => { onChange(p); setOpen(false); setQ(""); }} className="w-full text-left px-3 py-2 text-[12px] hover:bg-slate-50 border-b border-slate-50"><b>{p.name}</b>{p.range ? ` · ${p.range}` : ""} · <span className="font-mono">{p.code}</span>{p.has_rule ? <span className="ml-1 text-amber-700">· has a rule here</span> : null}</button>)}
+          {!list.length && <div className="px-3 py-2 text-[12px] text-slate-500">No product found.</div>}
         </div>
       )}
-    </div>
-  );
-}
-
-function GiveWindow({ onClose, onDone }) {
-  const [cities, setCities] = useState(null);
-  const [city, setCity] = useState("");
-  const [shop, setShop] = useState(null);
-  const [product, setProduct] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { customerService.getExclusiveCities().then((r) => setCities(r.data?.list || [])).catch(() => setCities([])); }, []);
-  useEffect(() => {
-    setPreview(null);
-    if (!shop) return;
-    customerService.previewExclusive(shop._id).then((r) => setPreview(r.data)).catch((e) => notify.error(e.message || "Could not check the city."));
-  }, [shop]);
-  const give = async () => {
-    if (!city) return notify.warning("Choose the city.");
-    if (!shop) return notify.warning("Choose the shop.");
-    if (!product) return notify.warning("Choose the product.");
-    setBusy(true);
-    try { const r = await customerService.giveExclusive({ city, shop_id: shop._id, product_id: product._id }); notify.success(r.message || "Exclusive given"); onDone(); }
-    catch (e) { notify.error(e.message || "Could not give the exclusive."); }
-    finally { setBusy(false); }
-  };
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col">
-        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100">
-          <div><h3 className="font-bold text-slate-900">Give an exclusive</h3><p className="text-[12px] text-slate-500">The shop gets the product for its whole city.</p></div>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-700" aria-label="Close"><X size={18} /></button>
-        </div>
-        <div className="px-5 py-4 space-y-3 overflow-y-auto">
-          <div>
-            <span className={label}>City *</span>
-            <select value={city} onChange={(e) => { setCity(e.target.value); setShop(null); setProduct(null); }} className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13px]">
-              <option value="">{cities ? "Choose the city" : "Loading…"}</option>
-              {(cities || []).map((c) => <option key={c.city} value={c.city}>{c.city} ({c.shops} shop{c.shops === 1 ? "" : "s"})</option>)}
-            </select>
-          </div>
-          {city && (
-            <div>
-              <span className={label}>Shop *</span>
-              <CustomerPicker value={shop} onChange={(s) => { setShop(s); setProduct(null); }} params={{ kind: "direct", city }} placeholder={`Search shops in ${city}`} />
-            </div>
-          )}
-          {shop && (
-            <div>
-              <span className={label}>Product *</span>
-              <ProductChooser city={city} value={product} onChange={setProduct} />
-            </div>
-          )}
-          {preview && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[13px] text-amber-900">
-              {preview.shops_blocked === 0 ? `No other shop in ${preview.city} today; new shops there will not be able to order it.`
-                : `${preview.shops_blocked} other shop${preview.shops_blocked === 1 ? "" : "s"} in ${preview.city} will no longer be able to order ${product ? "it" : "the product"}${preview.other_business ? ` (${preview.other_business} of the other business)` : ""}.`}
-            </div>
-          )}
-        </div>
-        <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/70">
-          <button className={btn} onClick={onClose}>Cancel</button>
-          <button disabled={busy} onClick={give} className="vw-btn-primary h-8 px-4 text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-60">{busy && <Loader2 size={13} className="animate-spin" />}Give exclusive</button>
-        </div>
-      </div>
     </div>
   );
 }
 
 export function CityExclusives() {
-  const [show, setShow] = useState("active");
+  const { confirm, confirmDialog } = useConfirm();
+  const [cities, setCities] = useState([]);
+  const [city, setCity] = useState("");
+  const [product, setProduct] = useState(null);
+  const [shops, setShops] = useState(null);
+  const [sel, setSel] = useState([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState("all");
   const [q, setQ] = useState("");
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [giving, setGiving] = useState(false);
-  const [removing, setRemoving] = useState(null);
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
+  const pager = useShowMore([show, q]);
+  const canManage = data?.can_manage;
 
-  const load = async (page = 1, append = false, s = show, text = q) => {
-    setLoading(true);
-    try {
-      const r = await customerService.getCityExclusives({ show: s, q: text || undefined, page });
-      setData((prev) => (append && prev ? { ...r.data, list: [...prev.list, ...r.data.list] } : r.data));
-    } catch (e) { notify.error(e.message || "Could not load city exclusives."); }
-    finally { setLoading(false); }
+  const load = () => customerService.getCityExclusives({ show, q: q.trim() || undefined, limit: pager.limit })
+    .then((r) => setData(r.data)).catch((e) => notify.error(e.message || "Could not load the rules.")).finally(() => pager.done());
+  useEffect(() => { const t = setTimeout(load, q ? 300 : 0); return () => clearTimeout(t); }, [show, q, pager.limit]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (canManage) customerService.getExclusiveCities().then((r) => { const L = r.data?.list || []; setCities(L); if (!city && L[0]) setCity(L[0].city); }).catch(() => {}); }, [canManage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadShops = () => {
+    setShops(null);
+    if (!city || !product) return;
+    customerService.exclusiveCityShops(city, product._id).then((r) => { setShops(r.data); setSel(r.data.shops.filter((s) => s.allowed).map((s) => String(s._id))); }).catch((e) => notify.error(e.message));
   };
-  useEffect(() => { load(1, false, show); }, [show]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setMsg(""); loadShops(); }, [city, product]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const remove = async () => {
-    if (!reason.trim()) return notify.warning("Write why it is removed.");
+  const save = async () => {
+    if (!sel.length && !(shops?.rule?.allowed_other_business > 0)) { setMsg("Select at least one customer allowed to see this product."); return; }
     setBusy(true);
-    try { const r = await customerService.removeExclusive(removing._id, reason.trim()); notify.success(r.message || "Removed"); setRemoving(null); load(); }
-    catch (e) { notify.error(e.message || "Could not remove."); }
+    try {
+      const r = await customerService.saveExclusive({ city, product_id: product._id, customer_ids: sel });
+      setMsg(r.message || "Saved.");
+      notify.success("City exclusive saved");
+      loadShops(); load();
+    } catch (e) { notify.error(e.message || "Could not save."); }
     finally { setBusy(false); }
   };
-
-  const can = !!data?.can_manage;
-  const list = data?.list || [];
-  const removed = show === "removed";
+  const toggle = async (r) => {
+    try { const x = await customerService.setExclusiveActive(r._id, !r.active); notify.success(x.message || "Saved"); load(); loadShops(); }
+    catch (e) { notify.error(e.message); }
+  };
+  const del = async (r) => {
+    if (!(await confirm(`${r.product?.name} · ${r.city}. Every customer in the city will see the product again.`, { title: "Delete this rule?", acceptLabel: "Delete rule", danger: true }))) return;
+    try { await customerService.removeExclusive(r._id); notify.success("Rule deleted"); load(); loadShops(); }
+    catch (e) { notify.error(e.message); }
+  };
+  const rows = data?.list || [];
 
   return (
     <>
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mt-1 sm:mt-2 mb-4">
-        <div className="min-w-0">
-          <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">City Exclusives</h1>
-          <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-2xl">Give one shop a product for its whole city. Every other shop in that city cannot order it: it shows as “City-exclusive to another shop” in New Order and in their app.</p>
-          <BusinessScopeNote subject="exclusives" />
-        </div>
-        {can && <button onClick={() => setGiving(true)} className="vw-btn-primary h-10 px-4 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 shrink-0"><Plus size={15} /> Give an exclusive</button>}
+      <div className="mt-1 sm:mt-2 mb-4">
+        <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">City Exclusives</h1>
+        <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-3xl">Which customers in a city may see a product. Everyone else in that city does not see it in New Order or in their app.</p>
+        <BusinessScopeNote subject="shops" />
       </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3">
-        <div className="flex gap-2">
-          {[["active", "Active", data?.counts?.active], ["removed", "Removed", data?.counts?.removed]].map(([k, l, n]) => (
-            <button key={k} onClick={() => setShow(k)} className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border ${show === k ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}>
-              {l}{n !== undefined && <span className={`ml-1.5 ${show === k ? "text-blue-100" : "text-slate-400"}`}>{n}</span>}
-            </button>
-          ))}
-        </div>
-        <form onSubmit={(e) => { e.preventDefault(); load(1, false); }} className="relative sm:w-72">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search city, product or shop" className="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500" />
-        </form>
-      </div>
-
-      <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
-        {loading && !data ? <div className="py-10 text-center text-slate-400"><Loader2 className="inline animate-spin mr-2" size={16} />Loading…</div> : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-[12px] sm:text-[13px]">
-              <thead style={{ background: "var(--soft-bg)" }}>
-                <tr><th className={th}>City</th><th className={th}>Product</th><th className={th}>Exclusive shop</th>{!removed && <th className={`${th} text-right`}>Shops blocked</th>}<th className={th}>Given</th>{removed && <th className={th}>Removed</th>}<th className={th} /></tr>
-              </thead>
-              <tbody>
-                {list.map((x) => (
-                  <tr key={x._id} className="border-t border-slate-100">
-                    <td className={td}><b className="text-slate-800">{x.city}</b></td>
-                    <td className={td}>{x.product?.name || "—"}<div className="text-[11px] text-slate-400">{[x.product?.code, x.product?.type, x.product?.range].filter(Boolean).join(" · ")}</div></td>
-                    <td className={td}>{x.shop ? <Link to={`/customer/${x.shop._id}`} className="font-semibold text-blue-600 hover:underline">{x.shop.name}</Link> : "—"}</td>
-                    {!removed && <td className={`${td} text-right font-semibold`}>{x.shops_blocked}</td>}
-                    <td className={`${td} whitespace-nowrap`}>{x.before_erp ? <span className="text-slate-500">Before the ERP</span> : <>{x.given?.by}<div className="text-[11px] text-slate-400">{fmt(x.given?.at)}</div></>}</td>
-                    {removed && <td className={td}>{x.removed.by} · {fmt(x.removed.at)}<div className="text-[11px] text-slate-500">{x.removed.reason}</div></td>}
-                    <td className={`${td} text-right`}>{!removed && can && <button className="h-8 px-3 rounded-lg border border-rose-200 bg-white text-[12px] font-semibold text-rose-600 hover:bg-rose-50" onClick={() => { setRemoving(x); setReason(""); }}>Remove</button>}</td>
-                  </tr>
-                ))}
-                {!list.length && <tr><td colSpan={6} className="py-10 text-center text-slate-500">{removed ? "Nothing removed yet." : "No exclusives."}</td></tr>}
-              </tbody>
-            </table>
+      {canManage && (
+        <div className="vw-card p-4 sm:p-5 flex flex-col gap-4 mb-4">
+          <div><h3 className="font-bold text-slate-900">City Exclusives</h3><p className="text-[12px] text-slate-500">Choose which customer(s) in a city may see a product in their app and in New Order. Every other customer in that city does not see the product at all.</p></div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="block"><Lbl>Select city</Lbl><select className={inp} value={city} onChange={(e) => { setCity(e.target.value); }}>{cities.map((c) => <option key={c.city} value={c.city}>{c.city} · {c.shops} shops</option>)}</select></label>
+            <div><Lbl>Select product</Lbl><ProductBox city={city} value={product} onChange={setProduct} /></div>
           </div>
-        )}
-        {data?.hasMore && (
-          <div className="px-4 py-2.5 border-t border-slate-100 text-[12px] text-slate-500 flex justify-between">
-            <span>Showing {list.length} of {data.total}</span>
-            <button disabled={loading} onClick={() => load(data.page + 1, true)} className="font-semibold text-blue-600 hover:underline disabled:opacity-60">Show 50 more</button>
+          {product && (
+            <div>
+              <b className="text-[13px]">Customers allowed to see this product</b>
+              <p className="text-[12px] text-slate-500 mb-2">Select one or more customers. Only the selected customers in {city} will see it.{shops?.rule ? ` This product already has a rule here (${shops.rule.status}); saving changes it.` : ""}</p>
+              {!shops ? <div className="text-slate-400 text-[13px]"><Loader2 size={14} className="inline animate-spin mr-1" />Loading shops…</div> : (
+                <div className="flex flex-wrap gap-2">
+                  {shops.shops.map((s) => {
+                    const on = sel.includes(String(s._id));
+                    return (
+                      <label key={s._id} className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-[13px] cursor-pointer ${on ? "border-blue-300 bg-blue-50 text-blue-900" : "border-slate-200 bg-white text-slate-700"}`}>
+                        <input type="checkbox" checked={on} onChange={(e) => setSel((x) => (e.target.checked ? [...x, String(s._id)] : x.filter((y) => y !== String(s._id))))} />{s.name}{s.code ? <span className="text-slate-400 text-[11px]">{s.code}</span> : null}
+                      </label>
+                    );
+                  })}
+                  {!shops.shops.length && <span className="text-[12px] text-slate-500">No customers in this city.</span>}
+                  {shops.rule?.allowed_other_business > 0 && <span className="text-[12px] text-slate-500 self-center">+ {shops.rule.allowed_other_business} shop{shops.rule.allowed_other_business === 1 ? "" : "s"} of the other business (kept)</span>}
+                </div>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 items-center">
+            <button type="button" className="vw-btn-primary h-9 px-4 rounded-lg text-[13px] font-semibold disabled:opacity-50" disabled={busy || !product || !shops} onClick={save}>Save City Exclusive</button>
+            <button type="button" className={btn} onClick={() => { setSel([]); setMsg(""); }}>Clear Selection</button>
           </div>
-        )}
-      </div>
-
-      {giving && <GiveWindow onClose={() => setGiving(false)} onDone={() => { setGiving(false); setShow("active"); load(1, false, "active"); }} />}
-
-      {removing && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
-            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100">
-              <div><h3 className="font-bold text-slate-900">Remove the exclusive</h3><p className="text-[12px] text-slate-500">{removing.product?.name} · {removing.shop?.name} · {removing.city}</p></div>
-              <button onClick={() => setRemoving(null)} className="text-slate-400 hover:text-slate-700" aria-label="Close"><X size={18} /></button>
-            </div>
-            <div className="px-5 py-4 space-y-2">
-              <span className={label}>Why *</span>
-              <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. Shop stopped buying this lens" className="w-full h-10 px-3 rounded-lg border border-slate-200 text-[13px] focus:outline-none focus:border-blue-500" />
-              <p className="text-[11px] text-slate-500">Every shop in {removing.city} can order it again at once. The record stays under Removed.</p>
-            </div>
-            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/70">
-              <button className={btn} onClick={() => setRemoving(null)}>Cancel</button>
-              <button disabled={busy} onClick={remove} className="h-8 px-4 rounded-lg bg-rose-600 text-white text-[12px] font-semibold hover:bg-rose-700 disabled:opacity-60">Remove</button>
-            </div>
-          </div>
+          <p className="text-[12px] text-slate-500">{msg || "When active, the product is hidden from every other customer in the selected city, in both businesses."}</p>
         </div>
       )}
+
+      <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
+        <div className="p-3 flex flex-col sm:flex-row sm:items-center gap-2 border-b border-slate-100">
+          <h3 className="font-bold text-slate-900 mr-2">City Exclusive Rules</h3>
+          <div className="flex gap-1.5 overflow-x-auto">
+            {SHOW.map(([k, l]) => <button key={k} type="button" onClick={() => setShow(k)} className={`h-8 px-3 rounded-full text-[12px] font-semibold border whitespace-nowrap ${show === k ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}>{l}{data?.counts?.[k] !== undefined ? <span className={`ml-1 ${show === k ? "text-blue-100" : "text-slate-400"}`}>{data.counts[k]}</span> : null}</button>)}
+          </div>
+          <span className="flex-1" />
+          <div className="relative sm:w-64"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="City, shop or product" className="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500" /></div>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[13px]">
+            <thead><tr className="border-b border-slate-100"><th className={th}>City</th><th className={th}>Product</th><th className={th}>Allowed customer(s)</th><th className={th}>Visibility rule</th><th className={`${th} text-right`}>Shops that cannot see it</th><th className={th}>Set by</th><th className={th}>Date / time</th><th className={th}>Status</th><th className={th} /></tr></thead>
+            <tbody className="divide-y divide-slate-50">
+              {rows.map((r) => (
+                <tr key={r._id}>
+                  <td className={td}><b>{r.city}</b></td>
+                  <td className={td}>{r.product?.name}<div className="text-[11px] text-slate-500">{[r.product?.range, r.product?.code].filter(Boolean).join(" · ")}</div></td>
+                  <td className={`${td} text-[12px]`}>{r.allowed.map((s, i) => <span key={s._id}>{i ? ", " : ""}<Link to={`/customer/${s._id}`} className="text-blue-600 hover:underline">{s.name}</Link></span>)}{r.allowed_other_business ? <span className="text-slate-500">{r.allowed.length ? " + " : ""}{r.allowed_other_business} of the other business</span> : null}</td>
+                  <td className={`${td} text-[12px] text-slate-600`}>Only selected customers can see the product</td>
+                  <td className={`${td} text-right`}>{r.cannot_see ?? "—"}</td>
+                  <td className={`${td} text-[12px]`}>{r.deleted ? `Deleted by ${r.deleted.by}` : r.set.by}</td>
+                  <td className={`${td} text-[12px] whitespace-nowrap`}>{when(r.deleted ? r.deleted.at : r.set.at)}</td>
+                  <td className={td}><span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${r.status === "active" ? "bg-emerald-50 text-emerald-700" : r.status === "inactive" ? "bg-slate-100 text-slate-600" : "bg-rose-50 text-rose-600"}`}>{r.status === "active" ? "Active" : r.status === "inactive" ? "Inactive" : "Deleted"}</span></td>
+                  <td className={`${td} text-right whitespace-nowrap`}>{canManage && r.status !== "deleted" && <><button type="button" className={`${btn} h-8`} onClick={() => toggle(r)}>{r.active ? "Deactivate" : "Activate"}</button> <button type="button" className="h-8 px-3 rounded-lg border border-rose-200 bg-white text-[12px] font-semibold text-rose-600 hover:bg-rose-50" onClick={() => del(r)}>Delete</button></>}</td>
+                </tr>
+              ))}
+              {data && !rows.length && <tr><td colSpan={9} className="py-10 text-center text-slate-500">No city exclusive rules here</td></tr>}
+              {!data && <tr><td colSpan={9} className="py-10 text-center text-slate-400"><Loader2 size={15} className="inline animate-spin mr-1.5" />Loading…</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        {data && <ShowMore shown={rows.length} total={data.total || 0} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(data.total)} noun="rules" />}
+      </div>
+      {confirmDialog}
     </>
   );
 }

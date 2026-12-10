@@ -187,6 +187,8 @@ export function EditProduct() {
           lens_type: product.lens_type || "Single Vision",
           diameter: product.diameter || 65,
           product_code: product.product_code || "",
+          item_code: product.item_code || "",
+          range_code: product.range_code || "",
           min_selling_price: product.min_selling_price || 0,
           value_tier: product.value_tier || "commodity",
           // (grade prices per business are kept in businessPrices below)
@@ -1362,7 +1364,7 @@ export function EditProduct() {
                   Reserve: <strong>{reserveStockTotal}</strong>
                 </span>
                 <span className="text-[10px] sm:text-[11px] text-slate-300 font-mono bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700">
-                  SKU: <strong className="text-white">{autoSku || productData.product_code}</strong>
+                  SKU: <strong className="text-white">{autoSku || productData.product_code}</strong>{productData.item_code ? <> · Item <strong className="text-white">{productData.item_code}</strong></> : null}{productData.range_code ? <> · Range ID <strong className="text-white">{productData.range_code}</strong></> : null}
                 </span>
               </div>
             </div>
@@ -1370,8 +1372,9 @@ export function EditProduct() {
 
           {/* Tools & Actions Card */}
           <div className="vw-card p-3 sm:p-4 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 sm:gap-4">
-            {/* Quick Bulk Stock Fill */}
-            <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto">
+            {/* Quick Bulk Stock Fill: gone (manual 21.3): stock is entered only through Correct stock, the stock upload or the stock count. */}
+            <p className="text-[12px] text-amber-800 bg-amber-50 rounded-lg px-3 py-2 w-full xl:w-auto">Stock is not typed here. This form sets the powers of the range only. Enter stock on the product page (Matrix &amp; stock › a power › Correct stock, reason “Opening stock”), with the stock upload, or with a stock count. Every change goes to the movement log.</p>
+            <div className="hidden">
               {/* Running Bulk Fill */}
               <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 p-1 rounded-xl">
                 <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded font-mono">
