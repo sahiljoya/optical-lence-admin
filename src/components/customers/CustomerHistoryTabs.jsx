@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DateInput } from "@/components/common/DateInput";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, ExternalLink, Loader2, Plus } from "lucide-react";
 import { notify } from "@/lib/notify";
@@ -339,7 +340,7 @@ function NotesTab({ customerId }) {
             <option value="Other">Other</option>
           </select>
           <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="What was discussed / promised?" className="sm:col-span-6 h-9 px-3 border border-slate-200 rounded-lg text-[13px] bg-white" />
-          <input type="date" value={form.next_call_date} onChange={(e) => setForm({ ...form, next_call_date: e.target.value })} title="Next follow-up" className="sm:col-span-2 h-9 px-2 border border-slate-200 rounded-lg text-[13px] bg-white" />
+          <DateInput value={form.next_call_date} onChange={(v) => setForm({ ...form, next_call_date: v })} title="Next follow-up" ariaLabel="Next follow-up" className="sm:col-span-2" />
           <button disabled={saving} className="sm:col-span-2 h-9 flex items-center justify-center gap-1 text-[12px] font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg disabled:opacity-50">
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add Note
           </button>

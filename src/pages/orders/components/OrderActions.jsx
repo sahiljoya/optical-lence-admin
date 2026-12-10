@@ -16,7 +16,7 @@ export function OrderActions({ order, onUpdate, hideView = false, size = "sm" })
   const [busy, setBusy] = useState(false);
 
   const orderId = order.dbId || order.id || order._id;
-  const canConfirm = hasPermission("CONFIRM_ORDER");
+  const canConfirm = hasPermission("ACCEPT_ORDER"); // manual 17.1 (1.23): sales accepts, not account managers
   // Over the credit limit (manual 12.1): no confirming until Accounts approves.
   const creditBlocked = order.creditApproval === "PENDING" || order.creditApproval === "DECLINED";
 

@@ -35,15 +35,19 @@ export const lensTypeLabel = (type, fallback = "—") =>
 export const PAYMENT_GRADES = ["Good", "Slow", "Risky", "Defaulter"];
 
 // Role names as the manual writes them (section 4). Custom roles show their own name.
-const ROLE_LABEL = {
+// Role names as the manual says them (section 4). "accounts" is the Reviewer.
+export const ROLE_LABEL = {
   admin: "Owner",
-  accounts: "Accounts",
+  accounts: "Reviewer",
   account_manager: "Account manager",
   sales: "Salesperson",
   dispatch: "Dispatch",
+  dispatch_reviewer: "Dispatch reviewer (Dispatch Head)",
   warehouse: "Warehouse lead",
   purchase: "Purchase",
   customer_care: "Customer care",
+  maintenance: "Maintenance department",
+  inventory_manager: "Inventory Management",
 };
 
 export const roleLabel = (name, fallback = "Unknown role") => ROLE_LABEL[name] || name || fallback;

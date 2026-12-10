@@ -13,6 +13,7 @@ import {
   Truck,
   Undo2,
   BarChart3,
+  LineChart,
   KeyRound,
   Search,
   ListChecks,
@@ -29,7 +30,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
-import { isWorkHomeUser } from "@/lib/roles";
+import { homeKind, canOpenSalesIntel } from "@/lib/roles";
 
 // The side menu (manual section 5.1). An item shows only when the role has the right for it.
 // `badge` names a count from GET /admin/nav-counts (the red number: something is waiting there).
@@ -39,7 +40,11 @@ export const NAV = [
   {
     key: "home", label: "Dashboard", icon: Home, to: "/", exact: true,
     // Tasks: every role (manual section 7); the red number = open tasks given to me.
-    children: [{ key: "tasks", label: "Tasks", icon: ListTodo, to: "/tasks", badge: "tasks" }],
+    children: [
+      // Sales Intelligence (manual 6.3): owners, sales reviewers, salespeople (it is their home) and account managers.
+      { key: "salesintel", label: "Sales Intelligence", icon: LineChart, to: "/sales-intelligence", gate: "salesintel" },
+      { key: "tasks", label: "Tasks", icon: ListTodo, to: "/tasks", badge: "tasks" },
+    ],
   },
   // My Calendar (manual section 8): not warehouse or dispatch. Red number = today's + overdue events.
   { key: "calendar", label: "My Calendar", icon: CalendarDays, to: "/calendar", perm: "USE_CALENDAR", badge: "calendar" },
@@ -199,7 +204,8 @@ export const NAV = [
   { key: "activity", label: "Activity Logs", icon: History, to: "/logs", perm: "VIEW_AUDIT_LOG" },
 ];
 
-const allowed = (item) => !item.perm || hasPermission(item.perm);
+const GATES = { salesintel: () => canOpenSalesIntel() && homeKind() !== "sales" };
+const allowed = (item) => (!item.perm || hasPermission(item.perm)) && (!item.gate || GATES[item.gate]());
 
 // The menu this user may see: top items and, under each, the sub-items they may open.
 // Staff whose home is "My work" (manual 6.2) see that name instead of Dashboard.

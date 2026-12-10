@@ -3,6 +3,7 @@
 // days); filter chips per kind; "Calendar of" for owners and account managers; click a day to see
 // its list. Times are Indian time (IST).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { DateInput } from "@/components/common/DateInput";
 import { Link } from "@tanstack/react-router";
 import { Plus, ChevronLeft, ChevronRight, Loader2, X, CalendarDays, Ship, Phone, IndianRupee, MessageSquare, Repeat, Wallet, Users } from "lucide-react";
 import { calendarService } from "@/services/calendarService";
@@ -147,7 +148,7 @@ function AddEvent({ date, calendarUser, canForOthers, people, onClose, onAdded }
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
             <label className="block">
               <span className="block text-[13px] font-semibold text-slate-700 mb-1">Date <span className="text-rose-500">*</span></span>
-              <input type="date" value={form.date} onChange={(e) => set("date", e.target.value)} className={inputCls(errors.date)} />
+              <DateInput value={form.date} onChange={(v) => set("date", v)} error={!!errors.date} ariaLabel="Date" />
             </label>
             <label className="block">
               <span className="block text-[13px] font-semibold text-slate-700 mb-1">Time</span>

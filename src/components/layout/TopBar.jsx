@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, Bell, ChevronDown, User, Lock, LogOut, X, Camera, Menu, CheckCheck, Loader2, ChevronLeft } from "lucide-react";
-import { useRouter } from "@tanstack/react-router";
+import { Search, Bell, ChevronDown, User, Lock, LogOut, X, Camera, Menu, CheckCheck, Loader2, ArrowLeft } from "lucide-react";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { GlobalSearch } from "./GlobalSearch";
 import { useIst } from "@/hooks/useIst";
 import { getItem } from "@/services/storage";
@@ -80,10 +80,13 @@ export function TopBar({ onMenu, menuHidden = false, textSize = 0, onTextSize })
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Back arrow: the page you were on before (or the dashboard when there is none).
+  // ← Back (manual 5.2): the exact screen you were on before; press again to go further back.
+  // Greyed out when there is nothing to go back to in this tab (the router keeps the step number).
+  useRouterState({ select: (s) => s.location.href }); // redraw on every page change
+  const histIdx = typeof window !== "undefined" ? window.history.state?.__TSR_index : undefined;
+  const canGoBack = typeof histIdx === "number" ? histIdx > 0 : typeof window !== "undefined" && window.history.length > 1;
   const goBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) router.history.back();
-    else navigate({ to: "/" });
+    if (canGoBack) router.history.back();
   };
   const [showDropdown, setShowDropdown] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -257,15 +260,17 @@ export function TopBar({ onMenu, menuHidden = false, textSize = 0, onTextSize })
         >
           <Menu size={20} />
         </button>
-        {/* Back arrow: the page you were on before */}
+        {/* ← Back: the page you were on before (greyed out when there is none) */}
         <button
           type="button"
           onClick={goBack}
-          className="p-2 text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0 border border-slate-200 bg-white shadow-xs flex items-center justify-center cursor-pointer"
+          disabled={!canGoBack}
+          className="h-9 px-3 gap-1.5 text-[13px] font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors shrink-0 border border-slate-200 bg-white shadow-xs flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white"
           aria-label="Back"
-          title="Back to the page you were on"
+          title={canGoBack ? "Back to the screen you were on" : "Nothing to go back to"}
         >
-          <ChevronLeft size={20} />
+          <ArrowLeft size={16} />
+          <span className="hidden sm:inline">Back</span>
         </button>
 
         {/* Logo when the side menu is not shown (phone, tablet, or menu hidden) */}

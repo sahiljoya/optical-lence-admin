@@ -21,14 +21,14 @@ export const TYPE_LABEL = { "": "All orders", parcel: "Parcel", bulk: "Stock (bu
 
 // Order status words and badge colours (manual 5.6: green done, orange waiting, red problem, grey closed).
 const ST = {
-  PLACED: ["Waiting for staff", "wait"],
-  RECEIVED: ["Waiting for staff", "wait"],
-  AVAILABILITY_CHECKED: ["Waiting for staff", "wait"],
+  PLACED: ["Waiting for Sales", "wait"],
+  RECEIVED: ["Waiting for Sales", "wait"],
+  AVAILABILITY_CHECKED: ["Waiting for Sales", "wait"],
   AWAITING_STOCK: ["Waiting for stock", "wait"],
-  CONFIRMED: ["Confirmed", "proc"],
+  CONFIRMED: ["Accepted", "proc"],
   PICKING: ["Picking", "proc"],
   PACKING: ["Packed", "proc"],
-  DISPATCHED: ["Handed over", "done"],
+  DISPATCHED: ["Dispatched", "done"],
   DELIVERED: ["Delivered", "done"],
   CANCELLED: ["Cancelled", "closed"],
 };

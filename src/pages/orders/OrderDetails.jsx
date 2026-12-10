@@ -1,4 +1,5 @@
 import { useState, useEffect, Fragment } from "react";
+import { DateInput } from "@/components/common/DateInput";
 import { useParams, Link } from "@tanstack/react-router";
 import { ArrowLeft, Printer, MapPin, Phone, Package, Truck, User, AlertCircle, CheckCircle2, Clock, X } from "lucide-react";
 import { OrderActions } from "./components/OrderActions";
@@ -52,7 +53,7 @@ export function RxLabControl({ order, item, onDone }) {
       {asking && (
         <div className="flex flex-wrap items-center gap-1.5">
           <label className="text-[11px] text-slate-600">Expected from the lab</label>
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-7 px-2 rounded border border-slate-200 text-[12px]" />
+          <DateInput value={date} onChange={setDate} ariaLabel="Expected date" inputClassName="h-7 w-full pl-2 rounded border bg-white text-[12px] focus:outline-none focus:ring-1" />
           <button type="button" disabled={busy || !date} onClick={() => run("sent", date)} className="h-7 px-2.5 rounded-lg bg-purple-600 text-white text-[11px] font-semibold disabled:opacity-60">Sent to lab</button>
           <button type="button" onClick={() => setAsking(false)} className="h-7 px-2 text-[11px] text-slate-500">Cancel</button>
         </div>

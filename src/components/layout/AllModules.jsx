@@ -8,9 +8,9 @@ const count = (n) => (n ? <span className="ml-auto min-w-[20px] h-5 px-1.5 round
 
 // ≡ at the top left: every module and its screens on one page. Click one to go there
 // (manual section 5.1). The footer also switches the side menu (full, icons only, hidden).
-export function AllModules({ onClose, counts = {}, mode, onMode }) {
+export function AllModules({ onClose, counts = {}, mode, onMode, accessVersion = 0 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const nav = useMemo(() => visibleNav(), []);
+  const nav = useMemo(() => visibleNav(), [accessVersion]);
   const { item: active } = activeNav(nav, pathname);
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DateInput } from "@/components/common/DateInput";
 import { useNavigate } from "@tanstack/react-router";
 import { X, Loader2, AlertTriangle } from "lucide-react";
 import { customerService } from "@/services/customerService";
@@ -83,7 +84,7 @@ export function CallWindow({ customerId, onClose, onSaved }) {
     <div>
       <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">{label} *</span>
       <div className="flex flex-wrap items-center gap-1.5">
-        <input type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} className={`${input} w-[170px]`} />
+        <DateInput min={today} value={date} onChange={setDate} className="w-[170px]" ariaLabel="Next date" />
         {QUICK.map(([d, l]) => <button key={d} type="button" onClick={() => setDate(isoDay(Date.now() + d * DAY))} className={chip(date === isoDay(Date.now() + d * DAY))}>{l}</button>)}
       </div>
     </div>

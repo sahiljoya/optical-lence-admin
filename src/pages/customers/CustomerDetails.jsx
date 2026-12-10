@@ -1,4 +1,5 @@
 import { usePriceLists } from "@/hooks/usePriceLists";
+import { DateInput } from "@/components/common/DateInput";
 import { useState, useEffect } from "react";
 import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { CustomerOverview, AddPayment } from "./overview/CustomerOverview";
@@ -1369,7 +1370,7 @@ export function CustomerDetails() {
               </div>
               <div>
                 <label className="block text-[13px] font-semibold text-slate-700 mb-1.5">Next Call Date (Optional)</label>
-                <input type="date" value={noteForm.next_call_date} onChange={e => setNoteForm({...noteForm, next_call_date: e.target.value})} className="w-full border border-slate-200 px-3 py-2.5 rounded-lg text-[13px] focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-shadow bg-white" />
+                <DateInput value={noteForm.next_call_date} onChange={(v) => setNoteForm({ ...noteForm, next_call_date: v })} ariaLabel="Next call date" />
               </div>
               <div className="pt-2 flex flex-col-reverse sm:flex-row justify-end gap-2 mt-2">
                 <button type="button" onClick={() => setShowNoteModal(false)} className="w-full sm:w-auto h-9 px-4 text-[12px] font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors">Cancel</button>

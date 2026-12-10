@@ -2,6 +2,7 @@
 // Each view gets the overview data (orders of 24 months, product-month cells) and works out its
 // numbers in the browser. Staff who never see money get pieces instead of amounts.
 import { useMemo, useState } from "react";
+import { DateInput } from "@/components/common/DateInput";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { TrendChart, BarsChart, ComboChart } from "@/pages/dashboard/components/Charts";
@@ -33,8 +34,8 @@ function PeriodPicker({ value, onChange, custom, setCustom, now }) {
       <Seg options={PERIODS} value={value} onChange={onChange} />
       {value === "custom" && (
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-[12px] text-slate-500">From<input type="date" value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} className="block h-9 px-2 rounded-lg border border-slate-200 text-[13px]" /></label>
-          <label className="text-[12px] text-slate-500">To<input type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} className="block h-9 px-2 rounded-lg border border-slate-200 text-[13px]" /></label>
+          <label className="text-[12px] text-slate-500">From<DateInput value={draft.from} onChange={(v) => setDraft({ ...draft, from: v })} ariaLabel="From" /></label>
+          <label className="text-[12px] text-slate-500">To<DateInput value={draft.to} onChange={(v) => setDraft({ ...draft, to: v })} ariaLabel="To" /></label>
           <button type="button" onClick={() => setCustom(draft)} className="vw-btn-primary h-9 px-4 text-[13px]">Show</button>
         </div>
       )}

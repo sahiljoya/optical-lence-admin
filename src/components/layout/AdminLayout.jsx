@@ -5,6 +5,8 @@ import { TopBar, TEXT_SIZES } from "./TopBar";
 import { AllModules } from "./AllModules";
 import { navService } from "@/services/navService";
 import { notify } from "@/lib/notify";
+import { applyLiveAccess } from "@/lib/roles";
+import { installFormKeyboard } from "@/lib/formKeyboard";
 import "@/styles/veriwide.css";
 
 // How the screen works (manual section 5): side menu (full, icons only, hidden, drag to resize),
@@ -47,6 +49,7 @@ export function AdminLayout() {
   const [width, setWidth] = useState(() => (typeof window === "undefined" ? 236 : loadPrefs().width || 236));
   const [textSize, setTextSize] = useState(() => (typeof window === "undefined" ? 0 : loadPrefs().textSize || 0));
   const [counts, setCounts] = useState({});
+  const [accessTick, setAccessTick] = useState(0); // redraws the menu when the live rights change
   const rootRef = useRef(null);
 
   const changeMode = useCallback((next) => {
@@ -76,6 +79,9 @@ export function AdminLayout() {
     else setModulesOpen(true);
   }, []);
 
+  // Forms marked data-kbnav: Enter / ↓ next field, ↑ previous, Enter on the last presses the main button (manual 5.11).
+  useEffect(() => { installFormKeyboard(); }, []);
+
   // Text size: the whole page is zoomed; the menu keeps the screen height (see veriwide.css).
   useEffect(() => {
     const z = ZOOMS[textSize] || 1;
@@ -91,7 +97,11 @@ export function AdminLayout() {
   // Red numbers: on every page change and every minute.
   useEffect(() => {
     let alive = true;
-    const load = () => navService.getCounts().then((res) => { if (alive && res?.data) setCounts(res.data); }).catch(() => {});
+    const load = () => {
+      navService.getCounts().then((res) => { if (alive && res?.data) setCounts(res.data); }).catch(() => {});
+      // Manual 33: a right or reviewer module the owner takes away leaves the menu at once.
+      navService.myAccess().then((res) => { if (alive && applyLiveAccess(res?.data)) setAccessTick((n) => n + 1); }).catch(() => {});
+    };
     load();
     const id = setInterval(load, COUNTS_POLL_MS);
     return () => { alive = false; clearInterval(id); };
@@ -122,7 +132,7 @@ export function AdminLayout() {
 
   return (
     <div ref={rootRef} className={`veriwide-root ${mode === "icons" ? "sidebar-collapsed" : ""} ${mode === "hidden" ? "sidebar-hidden" : ""}`} style={rootStyle}>
-      <Rail
+      <Rail accessVersion={accessTick}
         mobileOpen={mobileMenuOpen}
         onMobileClose={() => setMobileMenuOpen(false)}
         mode={mode}
@@ -134,7 +144,7 @@ export function AdminLayout() {
         <TopBar onMenu={onMenu} menuHidden={mode === "hidden"} textSize={textSize} onTextSize={nextTextSize} />
         <Outlet />
       </main>
-      {modulesOpen && <AllModules onClose={() => setModulesOpen(false)} counts={counts} mode={mode} onMode={changeMode} />}
+      {modulesOpen && <AllModules accessVersion={accessTick} onClose={() => setModulesOpen(false)} counts={counts} mode={mode} onMode={changeMode} />}
     </div>
   );
 }

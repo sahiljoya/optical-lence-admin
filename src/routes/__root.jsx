@@ -59,7 +59,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
-      <Toaster position="top-center" richColors closeButton duration={4000} />
+      <Toaster position="bottom-center" richColors closeButton duration={5000} />{/* manual 5.6: at the bottom, at least 5 seconds */}
     </QueryClientProvider>
   );
 }

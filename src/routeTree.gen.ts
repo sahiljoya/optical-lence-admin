@@ -35,6 +35,7 @@ import { Route as AdminReplenishmentRouteImport } from './routes/_admin.replenis
 import { Route as AdminReturnsRouteImport } from './routes/_admin.returns'
 import { Route as AdminReviewQueueRouteImport } from './routes/_admin.review-queue'
 import { Route as AdminRxRequestsRouteImport } from './routes/_admin.rx-requests'
+import { Route as AdminSalesIntelligenceRouteImport } from './routes/_admin.sales-intelligence'
 import { Route as AdminSettingsRouteImport } from './routes/_admin.settings'
 import { Route as AdminShopRequestsRouteImport } from './routes/_admin.shop-requests'
 import { Route as AdminSupportRouteImport } from './routes/_admin.support'
@@ -189,6 +190,11 @@ const AdminReviewQueueRoute = AdminReviewQueueRouteImport.update({
 const AdminRxRequestsRoute = AdminRxRequestsRouteImport.update({
   id: '/rx-requests',
   path: '/rx-requests',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSalesIntelligenceRoute = AdminSalesIntelligenceRouteImport.update({
+  id: '/sales-intelligence',
+  path: '/sales-intelligence',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminSettingsRoute = AdminSettingsRouteImport.update({
@@ -352,6 +358,7 @@ export interface FileRoutesByFullPath {
   '/returns': typeof AdminReturnsRoute
   '/review-queue': typeof AdminReviewQueueRoute
   '/rx-requests': typeof AdminRxRequestsRoute
+  '/sales-intelligence': typeof AdminSalesIntelligenceRoute
   '/settings': typeof AdminSettingsRoute
   '/shop-requests': typeof AdminShopRequestsRoute
   '/support': typeof AdminSupportRoute
@@ -403,6 +410,7 @@ export interface FileRoutesByTo {
   '/returns': typeof AdminReturnsRoute
   '/review-queue': typeof AdminReviewQueueRoute
   '/rx-requests': typeof AdminRxRequestsRoute
+  '/sales-intelligence': typeof AdminSalesIntelligenceRoute
   '/settings': typeof AdminSettingsRoute
   '/shop-requests': typeof AdminShopRequestsRoute
   '/support': typeof AdminSupportRoute
@@ -457,6 +465,7 @@ export interface FileRoutesById {
   '/_admin/returns': typeof AdminReturnsRoute
   '/_admin/review-queue': typeof AdminReviewQueueRoute
   '/_admin/rx-requests': typeof AdminRxRequestsRoute
+  '/_admin/sales-intelligence': typeof AdminSalesIntelligenceRoute
   '/_admin/settings': typeof AdminSettingsRoute
   '/_admin/shop-requests': typeof AdminShopRequestsRoute
   '/_admin/support': typeof AdminSupportRoute
@@ -512,6 +521,7 @@ export interface FileRouteTypes {
     | '/returns'
     | '/review-queue'
     | '/rx-requests'
+    | '/sales-intelligence'
     | '/settings'
     | '/shop-requests'
     | '/support'
@@ -563,6 +573,7 @@ export interface FileRouteTypes {
     | '/returns'
     | '/review-queue'
     | '/rx-requests'
+    | '/sales-intelligence'
     | '/settings'
     | '/shop-requests'
     | '/support'
@@ -616,6 +627,7 @@ export interface FileRouteTypes {
     | '/_admin/returns'
     | '/_admin/review-queue'
     | '/_admin/rx-requests'
+    | '/_admin/sales-intelligence'
     | '/_admin/settings'
     | '/_admin/shop-requests'
     | '/_admin/support'
@@ -833,6 +845,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminRxRequestsRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/sales-intelligence': {
+      id: '/_admin/sales-intelligence'
+      path: '/sales-intelligence'
+      fullPath: '/sales-intelligence'
+      preLoaderRoute: typeof AdminSalesIntelligenceRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/settings': {
       id: '/_admin/settings'
       path: '/settings'
@@ -1035,6 +1054,7 @@ interface AdminRouteChildren {
   AdminReturnsRoute: typeof AdminReturnsRoute
   AdminReviewQueueRoute: typeof AdminReviewQueueRoute
   AdminRxRequestsRoute: typeof AdminRxRequestsRoute
+  AdminSalesIntelligenceRoute: typeof AdminSalesIntelligenceRoute
   AdminSettingsRoute: typeof AdminSettingsRoute
   AdminShopRequestsRoute: typeof AdminShopRequestsRoute
   AdminSupportRoute: typeof AdminSupportRoute
@@ -1087,6 +1107,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminReturnsRoute: AdminReturnsRoute,
   AdminReviewQueueRoute: AdminReviewQueueRoute,
   AdminRxRequestsRoute: AdminRxRequestsRoute,
+  AdminSalesIntelligenceRoute: AdminSalesIntelligenceRoute,
   AdminSettingsRoute: AdminSettingsRoute,
   AdminShopRequestsRoute: AdminShopRequestsRoute,
   AdminSupportRoute: AdminSupportRoute,

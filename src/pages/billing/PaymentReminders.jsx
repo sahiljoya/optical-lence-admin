@@ -6,6 +6,7 @@
 // - Received records the payment (lowers the outstanding) and ticks the instalment.
 // Each item is saved once; My Calendar and the shop's panel read it from here.
 import { useEffect, useState } from "react";
+import { DateInput } from "@/components/common/DateInput";
 import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { Link } from "@tanstack/react-router";
 import { Plus, Loader2, X, CalendarClock } from "lucide-react";
@@ -122,7 +123,7 @@ export function ReminderForm({ kind, shop: fixedShop, onClose, onSaved }) {
             <Field label="Total (₹)" req error={err.total}><input inputMode="decimal" value={f.total} onChange={num("total")} className={inputCls(err.total)} /></Field>
             <Field label="Each month (₹)" req error={err.inst}><input inputMode="decimal" value={f.inst} onChange={num("inst")} className={inputCls(err.inst)} /></Field>
             <Field label="Day of the month" req error={err.day}><input inputMode="numeric" value={f.day} onChange={num("day")} className={inputCls(err.day)} /></Field>
-            <Field label="First payment" req error={err.start}><input type="date" value={f.start} onChange={set("start")} className={inputCls(err.start)} /></Field>
+            <Field label="First payment" req error={err.start}><DateInput value={f.start} onChange={(v) => set("start")({ target: { value: v } })} error={!!err.start} ariaLabel="First payment" /></Field>
           </div>
           {n > 0 && <p className="text-[12px] text-slate-500">{n} {n === 1 ? "instalment" : "instalments"}{n > 1 && Number(f.total) % Number(f.inst) ? `; the last one is ${inr(Number(f.total) - Number(f.inst) * (n - 1))}` : ""}.</p>}
           <label className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 cursor-pointer">
@@ -133,7 +134,7 @@ export function ReminderForm({ kind, shop: fixedShop, onClose, onSaved }) {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Amount to collect (₹)" req error={err.amount}><input inputMode="decimal" value={f.amount} onChange={num("amount")} className={inputCls(err.amount)} /></Field>
-          <Field label="Remind on" req error={err.first}><input type="date" value={f.first} onChange={set("first")} className={inputCls(err.first)} /></Field>
+          <Field label="Remind on" req error={err.first}><DateInput value={f.first} onChange={(v) => set("first")({ target: { value: v } })} error={!!err.first} ariaLabel="Remind on" /></Field>
           <Field label="Repeat"><select value={f.every} onChange={set("every")} className={inputCls(false)}><option value="0">Once</option><option value="7">Every week</option><option value="15">Every 15 days</option><option value="30">Every month</option></select></Field>
         </div>
       )}

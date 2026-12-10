@@ -176,3 +176,45 @@ export function ComboChart({ data, fmt, short = fmt, height = 240, barName = "Th
     </div>
   );
 }
+
+// Standing bars side by side (manual 6.6 Payment and sale trend, 6.3 Average order value and Year-wise
+// sales trend). data: [{ label, <key>: value }]; series: [{ key, name, tone }] where tone is a
+// chart colour token (c-d1 … c-d5, c-bar-a, c-line). valueLabel(v) prints a value on each bar.
+export function GroupBars({ data, series, fmt, short = fmt, height = 240, valueLabel }) {
+  const [ref, t] = useTokens();
+  const tick = { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
+  return (
+    <div ref={ref} style={{ height }} className="w-full">
+      {t && (
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: valueLabel ? 18 : 8, right: 6, left: 0, bottom: 0 }} barGap={2}>
+            <CartesianGrid vertical={false} strokeDasharray="4 4" stroke={t["c-grid"]} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} interval={0} minTickGap={0} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} width={46} tickFormatter={(v) => short(v)} allowDecimals={false} />
+            <Tooltip
+              cursor={{ fill: t["c-grid"], opacity: 0.4 }}
+              content={({ active, payload, label }) =>
+                active && payload?.length ? (
+                  <div className="text-xs p-2 rounded-lg shadow-md border border-slate-100 bg-white">
+                    <div className="text-slate-400 font-medium text-[11px]">{label}</div>
+                    {payload.map((p) => (
+                      <div key={p.dataKey} className="font-semibold text-slate-800 text-[12px]">
+                        <span style={{ color: p.color }}>■</span> {p.name}: {fmt(p.value)}
+                      </div>
+                    ))}
+                  </div>
+                ) : null
+              }
+            />
+            <Legend iconType="square" iconSize={9} wrapperStyle={{ fontSize: 11 }} />
+            {series.map((s) => (
+              <Bar key={s.key} dataKey={s.key} name={s.name} fill={(t[s.tone] || s.tone || t["c-bar-a"])} radius={[4, 4, 0, 0]} maxBarSize={22}>
+                {valueLabel && <LabelList dataKey={s.key} position="top" formatter={(v) => (Number(v) ? valueLabel(Number(v)) : "")} style={{ fontSize: 8, fill: t.muted }} />}
+              </Bar>
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+      )}
+    </div>
+  );
+}

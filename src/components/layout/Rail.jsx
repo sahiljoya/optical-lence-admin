@@ -55,9 +55,9 @@ function ModeButtons({ mode, onMode, vertical = false }) {
   );
 }
 
-export function Rail({ mobileOpen = false, onMobileClose, mode = "full", onMode, onWidth, counts = {} }) {
+export function Rail({ mobileOpen = false, onMobileClose, mode = "full", onMode, onWidth, counts = {}, accessVersion = 0 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const nav = useMemo(() => visibleNav(), []);
+  const nav = useMemo(() => visibleNav(), [accessVersion]); // redrawn when the live rights change (manual 33)
   const { top: activeTop, item: activeItem } = activeNav(nav, pathname);
   const railRef = useRef(null);
 

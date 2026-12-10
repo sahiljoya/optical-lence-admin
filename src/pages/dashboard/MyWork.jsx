@@ -20,7 +20,7 @@ const TONES = ["blue", "green", "purple", "orange", "teal", "pink"];
 
 // [count key, icon, title, what it is, link, right needed]
 const WORK = [
-  ["orders", CheckCircle2, "Confirm orders", "Orders waiting for you to confirm", { to: "/orders" }, "CONFIRM_ORDER"],
+  ["orders", CheckCircle2, "Accept orders", "Orders waiting for you to accept", { to: "/orders" }, "ACCEPT_ORDER"],
   ["pick", ListChecks, "Pick lenses", "Orders ready to pick from the racks", { to: "/pick-list" }, ["PICK_ORDERS", "MANAGE_DISPATCH"]],
   ["dispatch", Truck, "Pack and hand over", "Picked orders to box and give to the courier", { to: "/dispatch" }, "MANAGE_DISPATCH"],
   ["refill", RefreshCw, "Refill the racks", "Powers to bring up from the reserve godown", { to: "/replenishment" }, "MANAGE_INVENTORY"],

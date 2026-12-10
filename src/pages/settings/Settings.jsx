@@ -10,6 +10,8 @@ import { StockRulesCard } from "@/components/settings/StockRulesCard";
 import { PeopleRulesCard } from "@/components/settings/PeopleRulesCard";
 import { OrderRulesCard } from "@/components/settings/OrderRulesCard";
 import { PurchasingRightsCard } from "@/components/settings/PurchasingRightsCard";
+import { ReviewerModulesCard } from "@/components/settings/ReviewerModulesCard";
+import { currentUser } from "@/lib/roles";
 import { roleLabel } from "@/lib/terms";
 import "@/styles/veriwide.css";
 import { useConfirm } from "@/hooks/useConfirm";
@@ -534,6 +536,8 @@ export function Settings() {
 
         {/* USERS TAB */}
         {/* Manual 22 (1 Dec): rights given to named people; owners only (the card hides itself for others). */}
+        {/* Manual 4.2: Reviewer modules at the top of People (owners only). */}
+        {activeTab === "users" && currentUser()?.role?.name === "admin" && <ReviewerModulesCard />}
         {activeTab === "users" && <PurchasingRightsCard />}
         {activeTab === "users" && (
           <div className="vw-card overflow-hidden">
