@@ -30,7 +30,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
-import { homeKind, canOpenSalesIntel } from "@/lib/roles";
+import { homeKind, canOpenSalesIntel, isWorkHomeUser } from "@/lib/roles";
 
 // The side menu (manual section 5.1). An item shows only when the role has the right for it.
 // `badge` names a count from GET /admin/nav-counts (the red number: something is waiting there).
