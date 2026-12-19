@@ -27,6 +27,12 @@ export const fmtDate = (value) => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
 };
 
+export const fmtDateTime = (value) => {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : `${fmtDate(value)} ${date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+};
+
 export const monthsLeft = (value) => (value === null || value === undefined ? "No sale" : `${value.toFixed(1)} months left`);
 
 // Small data loader: { data, loading, error, reload, setData }.
@@ -44,10 +50,10 @@ export function useLoad(loader, deps = []) {
   return { ...state, reload: run, setData };
 }
 
-export const SM_VIEW = ["VIEW_PURCHASING", "PURCHASE_REVIEW", "MARK_NA"];
+// Manual 22: owners, purchase reviewers (Purchase module) and the purchase team.
+export const SM_VIEW = "VIEW_PURCHASING";
 
 const TABS = [
-  // Manual 22: owners, reviewers (PURCHASE_REVIEW), the Super Masters & N/A person (MARK_NA) and purchase.
   { label: "Super Masters", to: "/purchasing/super-masters", permission: SM_VIEW, match: (p) => p === "/purchasing" || p === "/purchasing/" || p.startsWith("/purchasing/super-masters") },
   { label: "Power ranges", to: "/purchasing/power-ranges", permission: SM_VIEW, match: (p) => p.startsWith("/purchasing/power-ranges") },
   { label: "Product Masters", to: "/purchasing/product-masters", permission: "VIEW_PURCHASING", match: (p) => p.startsWith("/purchasing/product-masters") || p.startsWith("/purchasing/orders/new") },

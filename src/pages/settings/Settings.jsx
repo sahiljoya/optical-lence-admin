@@ -11,6 +11,7 @@ import { PeopleRulesCard } from "@/components/settings/PeopleRulesCard";
 import { OrderRulesCard } from "@/components/settings/OrderRulesCard";
 import { PurchasingRightsCard } from "@/components/settings/PurchasingRightsCard";
 import { ReviewerModulesCard } from "@/components/settings/ReviewerModulesCard";
+import { CallOutcomesCard } from "@/components/settings/CallOutcomesCard";
 import { currentUser } from "@/lib/roles";
 import { roleLabel } from "@/lib/terms";
 import "@/styles/veriwide.css";
@@ -529,13 +530,27 @@ export function Settings() {
           Platform Settings
           {activeTab === "platform" && <span className="absolute bottom-0 left-0 w-full h-[3px] bg-blue-600 rounded-t-full" />}
         </button>
+        {/* Manual 13.7: Interaction Settings · Call Outcomes (owners). */}
+        {currentUser()?.role?.name === "admin" && (
+          <button
+            onClick={() => setActiveTab("interaction")}
+            className={`px-4 py-3 text-[14px] font-semibold transition-colors relative flex items-center gap-2 whitespace-nowrap ${
+              activeTab === "interaction" ? "text-blue-600" : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            Interaction Settings
+            {activeTab === "interaction" && <span className="absolute bottom-0 left-0 w-full h-[3px] bg-blue-600 rounded-t-full" />}
+          </button>
+        )}
       </div>
 
       {/* Content Area */}
       <div className="mt-6">
 
+        {activeTab === "interaction" && currentUser()?.role?.name === "admin" && <CallOutcomesCard />}
+
         {/* USERS TAB */}
-        {/* Manual 22 (1 Dec): rights given to named people; owners only (the card hides itself for others). */}
+        {/* Manual 22: purchasing rights and the owner’s password; owners only (the card hides itself for others). */}
         {/* Manual 4.2: Reviewer modules at the top of People (owners only). */}
         {activeTab === "users" && currentUser()?.role?.name === "admin" && <ReviewerModulesCard />}
         {activeTab === "users" && <PurchasingRightsCard />}
@@ -811,8 +826,8 @@ export function Settings() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[12px] font-bold text-slate-700 mb-1.5">Default Cartage Rate per Carton (₹)</label>
-                    <p className="text-[11px] text-slate-500 mb-2">Default packaging charge per carton when charging customer by Cartaz.</p>
+                    <label className="block text-[12px] font-bold text-slate-700 mb-1.5">Charge per carton on Stock bills (₹)</label>
+                    <p className="text-[11px] text-slate-500 mb-2">Every Stock order adds cartons × this to its bill, as the line “Carton charge”. Parcel handovers by carton start with this rate too. ₹0 = no charge.</p>
                     <input
                       type="number" min="0"
                       value={platformForm.bulk_cartage_charge}

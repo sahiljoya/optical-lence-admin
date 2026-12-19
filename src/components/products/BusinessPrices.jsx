@@ -6,6 +6,7 @@ import { priceListApi } from "@/services/priceListApi";
 // PAIR (half a pair = one lens = half the price). A blank box means "Price on request": the shop
 // sees that instead of a price; nothing is guessed from another grade.
 import { PRICE_GRADES } from "@/lib/terms";
+import { businessLabel } from "@/lib/roles";
 
 export const BUSINESSES = ["Arsh Optical", "Sunshine Optical"];
 const GRADE_KEYS = ["courier", "stock_a", "stock_a_plus", "stock_platinum"];
@@ -57,10 +58,10 @@ export function BusinessPrices({ value, onChange }) {
           <tbody>
             {BUSINESSES.map((b) => (
               <tr key={b}>
-                <td className="py-1 pr-2 font-semibold text-slate-700 whitespace-nowrap">{b}</td>
+                <td className="py-1 pr-2 font-semibold text-slate-700 whitespace-nowrap">{businessLabel(b)}</td>
                 {GRADE_KEYS.map((k) => (
                   <td key={k} className="py-1 px-1">
-                    <input inputMode="decimal" readOnly={ro} value={value?.[b]?.[k] ?? ""} onChange={(e) => set(b, k, e.target.value)} placeholder="On request" aria-label={`${b} ${label(k)} price per pair`}
+                    <input inputMode="decimal" readOnly={ro} value={value?.[b]?.[k] ?? ""} onChange={(e) => set(b, k, e.target.value)} placeholder="On request" aria-label={`${businessLabel(b)} ${label(k)} price per pair`}
                       className="w-full h-8 sm:h-9 px-2.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold text-slate-800 focus:outline-none focus:border-emerald-500 placeholder:font-normal placeholder:text-slate-400" />
                   </td>
                 ))}

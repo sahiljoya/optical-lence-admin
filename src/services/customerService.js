@@ -47,6 +47,10 @@ export const customerService = {
   getFollowups: (params = {}) => makeRequestAuth("get", `/admin/followups?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "")).toString()}`),
   getCallContext: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/call-context`),
   logCall: (customerId, data) => makeRequestAuth("post", `/admin/customer/${customerId}/calls`, data),
+  // Settings › Interaction Settings · Call Outcomes (manual 13.7, owners).
+  getCallOutcomes: () => makeRequestAuth("get", "/admin/settings/call-outcomes"),
+  saveCallOutcome: (data) => makeRequestAuth("post", "/admin/settings/call-outcomes", data),
+  toggleCallOutcome: (k) => makeRequestAuth("post", `/admin/settings/call-outcomes/${encodeURIComponent(k)}/toggle`),
   resolveGrievance: (callId, note) => makeRequestAuth("post", `/admin/calls/${callId}/resolve`, { note }),
   setFollowDays: (customerId, days) => makeRequestAuth("post", `/admin/customer/${customerId}/follow-days`, { days }),
   bulkFollowDays: (data) => makeRequestAuth("post", "/admin/followups/bulk", data),
@@ -55,6 +59,7 @@ export const customerService = {
   // Customers › Approvals (manual 12)
   getApprovals: (params = {}) => makeRequestAuth("get", `/admin/approvals?${new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== "")).toString()}`),
   decideOverLimit: (orderId, action, reason) => makeRequestAuth("post", `/admin/approvals/over-limit/${orderId}/decide`, { action, reason }),
+  decideProductRemoval: (requestId, data) => makeRequestAuth("post", `/admin/approvals/product-removal/${requestId}/decide`, data),
   decideSuperMasterChange: (changeId, action, reason) => makeRequestAuth("post", `/admin/approvals/super-master/${changeId}/decide`, { action, reason }),
 
   getRejectedCustomers: (params = {}) => makeRequestAuth("post", "/admin/customer/rejected-list", params),
@@ -67,6 +72,10 @@ export const customerService = {
 
   updateCustomerGstRate: (customerId, negotiated_gst_rate) =>
     makeRequestAuth("post", "/admin/customer/update-gst-rate", { customerId, negotiated_gst_rate }),
+
+  // Payment type (manual 9.4): "Cash" or "Credit".
+  setPaymentType: (customerId, payment_type) =>
+    makeRequestAuth("post", `/admin/customer/${customerId}/payment-type`, { payment_type }),
 
   // A status is chosen with a reason (manual 11).
   updateAccountStatus: (customerId, account_status, reason) =>
@@ -117,6 +126,22 @@ export const customerService = {
 
   // The customer page (manual section 10): everything for the overview in one call.
   getOverview: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/overview`),
+  // Customer page (manual 10): order mode (10.7), credit time & GST billing (10.1), City Exclusives of the shop's city (10.10).
+  setOrderMode: (customerId, order_mode, reason = "") => makeRequestAuth("post", `/admin/customer/${customerId}/order-mode`, { order_mode, reason }),
+  getCreditTime: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/credit-time`),
+  setCreditTime: (customerId, data) => makeRequestAuth("post", `/admin/customer/${customerId}/credit-time`, data),
+  cityExclusivesOf: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/city-exclusives`),
+  // Customer Intelligence Dashboard tabs (manual 10.2): q = { per, cmp, from, to }.
+  dashNumber: (customerId, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/number`, q),
+  dashNumberDetail: (customerId, kind, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/number/${kind}`, q),
+  dashProduct: (customerId, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/product`, q),
+  dashOrders: (customerId, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/orders`, q),
+  dashOrdersOfType: (customerId, type, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/orders/${type}`, q),
+  dashCredit: (customerId, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/credit`, q),
+  dashAm: (customerId, q) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/am`, q),
+  dashInteractions: (customerId) => makeRequestAuth("get", `/admin/customer/${customerId}/dash/interactions`),
+  // k: staff (Notes box) | remark (the shop's own remark)
+  deleteIxNote: (customerId, k, id) => makeRequestAuth("post", `/admin/customer/${customerId}/notes/delete`, { k, id }),
   // Products to push and the sales pitch (manual 10.4).
   setPush: (customerId, data) => makeRequestAuth("post", `/admin/customer/${customerId}/push`, data),
 

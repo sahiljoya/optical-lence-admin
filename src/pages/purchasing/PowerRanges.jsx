@@ -1,23 +1,47 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Ruler, Plus, Info, Loader2 } from "lucide-react";
 import { powerRangeApi } from "@/services/superMasterApi";
 import { notify } from "@/lib/notify";
 import { useConfirm } from "@/hooks/useConfirm";
+import { BOTH_SIGNS_NOTE, CROSS_NOTE, buildPowerChart } from "@/lib/powerChart";
+import { SignedPowerInput } from "@/components/powerChart/SignedPowerInput";
+import { IntervalSelect } from "@/components/powerChart/IntervalSelect";
+import { PowerChartTable } from "@/components/powerChart/PowerChartTable";
 import { ShowMore, PAGE_STEP } from "@/components/common/ShowMore";
 import { PurchasingShell, Loading, Empty, ErrorNote, Modal, btnPrimary, btnSecondary, inputCls, labelCls, thCls, tdCls, tableHead, fmtPower } from "./shared";
 
-// Purchasing › Power ranges (manual 22.1 / 30.14; Rajat 28 Nov; step past ±10.00 from 1 Dec).
+// Purchasing › Power ranges (manual 22.1 / 30.14; Rajat 28 Nov; step past ±10.00 from 1 Dec). Cross is
+// found from the numbers and the preview follows the one rule set for power charts (manual 21.6).
 // Reviewers and owners create and change them; a range used by a Super Master cannot be removed.
-const EMPTY = { name: "", lens_type: "SV", step: "0.25", step_past10: "", sph_from: "0", sph_to: "-6", cyl_from: "0", cyl_to: "-2", add_from: "1", add_to: "3", index: "", diameter: "", cross: false };
+const EMPTY = { name: "", lens_type: "SV", step: "0.25", step_past10: "", sph_from: "0", sph_to: "-6", cyl_from: "0", cyl_to: "-2", cyl_step: "", add_step: "", axis: "180", add_from: "1", add_to: "3", index: "", diameter: "" };
+const number = (v) => (String(v).trim() === "" ? NaN : Number(v));
+
+// The chart the form describes (the one rule set, manual 21.6).
+const chartOf = (f) => {
+  const kt = f.lens_type === "KT", step = number(f.step);
+  const cyl = { min: number(f.cyl_from), max: number(f.cyl_to), step: number(f.cyl_step) || step };
+  return buildPowerChart({
+    family: kt ? "prog" : "sv",
+    sph: { min: number(f.sph_from), max: number(f.sph_to), step, past10: number(f.step_past10) || null },
+    cyl: cyl.min === 0 && cyl.max === 0 ? null : cyl,
+    axis: f.axis,
+    add: kt ? { min: number(f.add_from), max: number(f.add_to), step: number(f.add_step) || step } : null,
+    title: f.name,
+  });
+};
 
 function RangeForm({ init, onClose, onSaved }) {
-  const [f, setF] = useState(init ? { ...EMPTY, ...Object.fromEntries(Object.entries(init).map(([k, v]) => [k, v === null || v === undefined ? "" : typeof v === "number" ? String(v) : v])), cross: !!init.cross } : EMPTY);
+  const [f, setF] = useState(init ? { ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, init[k] === null || init[k] === undefined ? "" : String(init[k])])) } : EMPTY);
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const kt = f.lens_type === "KT";
+  const chart = useMemo(() => chartOf(f), [f]);
   const input = (k, label) => <label className="block"><span className={labelCls}>{label}</span><input className={inputCls} value={f[k]} onChange={(e) => set(k, e.target.value)} /></label>;
+  const power = (k, label) => <div><span className={labelCls}>{label}</span><SignedPowerInput label={label} value={f[k]} onChange={(v) => set(k, v)} /></div>;
+  const interval = (k, label, sameLabel) => <label className="block"><span className={labelCls}>{label}</span><IntervalSelect className={inputCls} value={f[k]} onChange={(v) => set(k, v)} label={label} sameLabel={sameLabel} /></label>;
   const save = async () => {
     if (!f.name.trim()) return notify.error("Please give the name");
+    if (chart.err) return notify.error(chart.err);
     setSaving(true);
     try {
       const body = { ...f, name: f.name.trim() };
@@ -40,16 +64,29 @@ function RangeForm({ init, onClose, onSaved }) {
         {input("step_past10", "Step past ±10.00 (empty = same)")}
         <p className="sm:col-span-2 text-[12px] text-slate-500 pb-2">Not a rule: for some products Vishal keeps 0.25 steps past −10.00, for others 0.50. Decide it per product.</p>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{input("sph_from", "Sphere from")}{input("sph_to", "Sphere to")}{input("cyl_from", "Cylinder from")}{input("cyl_to", "Cylinder to")}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">{power("sph_from", "Sphere from")}{power("sph_to", "Sphere to")}{power("cyl_from", "Cylinder from")}{power("cyl_to", "Cylinder to")}</div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {kt ? input("add_from", "ADD from (KT / Progressive)") : <div />}
-        {kt ? input("add_to", "ADD to") : <div />}
+        {kt && input("add_from", "ADD from (KT / Progressive)")}
+        {kt && input("add_to", "ADD to")}
         {input("index", "Index (empty = any)")}{input("diameter", "Diameter mm (empty = any)")}
       </div>
-      <label className="flex items-start gap-2 rounded-xl border border-slate-200 p-3 cursor-pointer">
-        <input type="checkbox" className="mt-1" checked={f.cross} onChange={(e) => set("cross", e.target.checked)} />
-        <span><b className="text-[13px] text-slate-900">Cross cylinder</b><span className="block text-[12px] text-slate-500">Its own power range (Rajat, 28 Nov)</span></span>
-      </label>
+      <div className="grid sm:grid-cols-3 gap-3">
+        {interval("cyl_step", "CYL interval", "Same as Step")}
+        {kt && interval("add_step", "ADD interval (KT / Progressive)", "Same as Step")}
+        {kt && input("axis", "Axis 1–180° (KT / Progressive with CYL)")}
+      </div>
+      <p className={`text-[12.5px] ${chart.cross || chart.bothSigns ? "rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" : "text-slate-500"}`}>
+        {chart.cross ? CROSS_NOTE : chart.bothSigns ? BOTH_SIGNS_NOTE : "Cross (opposite-sign SPH and CYL) is detected automatically: cells where |SPH| ≥ |CYL| are excluded. ADD is always positive."}
+      </p>
+      <div>
+        <h4 className="text-[13px] font-bold text-slate-900 mb-1.5">Matrix preview</h4>
+        {chart.err ? <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">{chart.err}</div> : (
+          <>
+            <p className="text-[12.5px] text-slate-600 mb-1.5"><b>{chart.cells.toLocaleString("en-IN")} powers</b>: {chart.rows.length} rows × {chart.cols.length} columns · Type {chart.typeLabel}</p>
+            <PowerChartTable chart={chart} max={40} maxHeight="46vh" blankTotals selectable={false} valueOf={(r, c, i, j) => (r.cells[j] ? "" : null)} note="Excluded (Cross rule: |SPH| ≥ |CYL|)" />
+          </>
+        )}
+      </div>
     </Modal>
   );
 }
@@ -97,10 +134,10 @@ export function PowerRanges() {
                 {list.slice(0, shown).map((x) => (
                   <tr key={x.id}>
                     <td className={tdCls}><b>{x.code}</b></td>
-                    <td className={tdCls}><b>{x.name}</b>{x.cross && <span className="block text-[12px] text-slate-500">cross cylinder</span>}</td>
+                    <td className={tdCls}><b>{x.name}</b>{x.cross && <span className="block text-[12px] text-slate-500">cross</span>}</td>
                     <td className={tdCls + " text-[12px]"}>{x.lens_type === "KT" ? "KT / Progressive" : "Single vision"}</td>
                     <td className={tdCls + " text-[12px] tabular-nums"}>{fmtPower(x.sph_from)} to {fmtPower(x.sph_to)}</td>
-                    <td className={tdCls + " text-[12px] tabular-nums"}>{fmtPower(x.cyl_from)} to {fmtPower(x.cyl_to)}</td>
+                    <td className={tdCls + " text-[12px] tabular-nums"}>{fmtPower(x.cyl_from)} to {fmtPower(x.cyl_to)}{x.axis ? ` × ${x.axis}` : ""}</td>
                     <td className={tdCls + " text-[12px] tabular-nums"}>{x.lens_type === "SV" ? "—" : `${fmtPower(x.add_from)} to ${fmtPower(x.add_to)}`}</td>
                     <td className={tdCls + " text-[12px]"}>{x.index || "any index"} · {x.diameter ? `${x.diameter} mm` : "any diameter"} · {x.step_text}</td>
                     <td className={tdCls + " text-right tabular-nums"}>{x.masters}</td>

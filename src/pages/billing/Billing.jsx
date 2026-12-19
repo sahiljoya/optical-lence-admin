@@ -5,25 +5,25 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recha
 import { notify } from "@/lib/notify";
 import { priceGradeLabel } from "@/lib/terms";
 import { customerService } from "@/services/customerService";
-import { PaymentReminders } from "./PaymentReminders";
 import { billingService } from "@/services/billingService";
 import { hasPermission } from "@/lib/permissions";
+import { businessLabel } from "@/lib/roles";
 import "@/styles/veriwide.css";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
 import { useConfirm } from "@/hooks/useConfirm";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
+import { useExport } from "@/components/common/ExportChooser";
 
 export function Billing() {
   const { confirm, confirmDialog } = useConfirm();
   const routeSearch = useSearch({ strict: false });
   const [ledgers, setLedgers] = useState([]);
   const [loadingLedgers, setLoadingLedgers] = useState(true);
-  const [exportingDues, setExportingDues] = useState(false);
   const [chartData, setChartData] = useState([]);
   const [ledgerEntries, setLedgerEntries] = useState([]);
   const [loadingLedgerEntries, setLoadingLedgerEntries] = useState(false);
   const [search, setSearch] = useState("");
-  const [activeTab, setActiveTab] = useState(routeSearch?.tab || "dues");
+  const [activeTab, setActiveTab] = useState(["dues", "all", "hold"].includes(routeSearch?.tab) ? routeSearch.tab : "dues");
 
   // Modals state
   const [showReceiveModal, setShowReceiveModal] = useState(false);
@@ -114,8 +114,6 @@ export function Billing() {
     { id: "dues", label: "Outstanding Dues" },
     { id: "all", label: "All Accounts" },
     { id: "hold", label: "Hold / Limit Exceeded" },
-    // Manual 29.8: payment plans and internal reminders.
-    { id: "reminders", label: "Payment reminders" },
   ];
 
   // Server-computed total company dues (unaffected by page slice)
@@ -184,11 +182,10 @@ export function Billing() {
     }
   };
 
-  const toCsvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
-  const handleExportDues = async () => {
-    setExportingDues(true);
-    try {
+  // Export (manual 29, 5.9): this tab and search as Print, Excel or PDF (no CSV).
+  const exp = useExport();
+  const handleExportDues = () => exp.start(`Dues · ${(tabs.find((t) => t.id === activeTab) || {}).label || activeTab}`, async () => {
       const res = await billingService.exportDues({
         tab: activeTab,
         search: search || undefined,
@@ -197,8 +194,7 @@ export function Billing() {
       const list = res.data || [];
       if (list.length === 0) {
         notify.warning("No dues or accounts found matching current filters.");
-        setExportingDues(false);
-        return;
+        return null;
       }
 
       const headers = [
@@ -231,7 +227,6 @@ export function Billing() {
       ];
 
       const rows = [
-        headers,
         ...list.map((c) => {
           let lastPayDate = "";
           if (c.last_payment_date) {
@@ -273,30 +268,14 @@ export function Billing() {
             c.last_payment_mode || "—",
             c.assigned_salesperson_name || "Direct / Unassigned",
             c.assigned_salesperson_phone || "—",
-            c.entity || "—",
+            c.entity ? businessLabel(c.entity) : "—",
           ];
         }),
       ];
 
-      const csvContent = rows.map((r) => r.map(toCsvCell).join(",")).join("\r\n");
-      const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const searchSuffix = search ? "-filtered" : "";
-      a.download = `dues-${activeTab}${searchSuffix}-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      notify.success(`Exported ${list.length} accounts to dues CSV.`);
-    } catch (err) {
-      console.error("Export dues error:", err);
-      notify.error(err.message || "Failed to export dues list.");
-    } finally {
-      setExportingDues(false);
-    }
-  };
+      const sub = [search && `Search "${search}"`, `${list.length} accounts`].filter(Boolean).join(" · ");
+      return { head: headers, rows, sub, landscape: true, paper: "A3" };
+  });
 
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
@@ -312,6 +291,7 @@ export function Billing() {
 
   return (
     <>
+      {exp.dialog}
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between mt-2 gap-3">
         <div>
@@ -323,21 +303,20 @@ export function Billing() {
           {hasPermission("EXPORT_DATA") && (
             <button 
               onClick={handleExportDues}
-              disabled={exportingDues}
+              disabled={exp.busy}
               className="flex items-center justify-center gap-2 vw-btn-secondary h-10 px-4 w-full sm:w-auto flex-1 sm:flex-none cursor-pointer"
-              title="Export dues to CSV"
+              title="Print the dues, or save them as Excel or PDF"
             >
-              <Download size={16} className={exportingDues ? "animate-bounce" : ""} /> 
-              {exportingDues ? "Exporting..." : "Export Dues"}
+              <Download size={16} className={exp.busy ? "animate-bounce" : ""} />
+              {exp.busy ? "Loading…" : "Print · Excel · PDF"}
             </button>
           )}
-          {/* "Send Reminders" sent nothing (it only showed a message). Real payment reminders come
-              with Billing › Payment reminders (manual section 29), so the button is hidden until then. */}
+          {/* Payment plans and reminders: Interaction › Payment reminders (manual 29.8, moved 4 Dec). */}
         </div>
       </div>
 
       {/* Stats Summary with Charts */}
-      {activeTab !== "reminders" && (
+      {(
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5 mt-6">
           <div className="vw-card p-5 border-l-4 border-l-rose-500 flex flex-col justify-center bg-gradient-to-br from-white to-rose-50/30">
             <p className="text-[13px] font-bold text-slate-500 uppercase tracking-wider">Total Outstanding Due</p>
@@ -423,10 +402,9 @@ export function Billing() {
         </div>
       </div>
 
-      {activeTab === "reminders" && <div className="mt-6"><PaymentReminders /></div>}
 
       {/* Content Area */}
-      {activeTab !== "reminders" && <div className="mt-6 vw-card overflow-hidden">
+      {<div className="mt-6 vw-card overflow-hidden">
         
         {(
           /* Ledgers View */

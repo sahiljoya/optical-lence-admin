@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ShieldCheck, X, User, Building, Image as ImageIcon, FileText, Eye, XCircle, Loader2, Lock, AlertTriangle } from "lucide-react";
 import { customerService } from "@/services/customerService";
 import { notify } from "@/lib/notify";
+import { businessLabel } from "@/lib/roles";
 import { PRICE_GRADES } from "@/lib/terms";
 import { AllowedGradesPicker } from "@/components/customers/AllowedGradesPicker";
 import { CustomerPicker } from "@/components/customers/CustomerPicker";
@@ -204,7 +205,7 @@ export function VerifyShopModal({ item, onClose, onDecline, onDone }) {
                 <Field label="Business" required>
                   <select className={selCls(bad("entity"))} value={f.entity} onChange={(e) => set("entity", e.target.value)}>
                     <option value="">Choose…</option>
-                    {BUSINESSES.filter((b) => !myEntity || b === myEntity).map((b) => <option key={b} value={b}>{b}</option>)}
+                    {BUSINESSES.filter((b) => !myEntity || b === myEntity).map((b) => <option key={b} value={b}>{businessLabel(b)}</option>)}
                   </select>
                 </Field>
                 <Field label="Customer type" required>
@@ -243,7 +244,7 @@ export function VerifyShopModal({ item, onClose, onDecline, onDone }) {
                 </Field>
               </div>
               {retailer && (
-                <Field label="Distributor" required hint={f.entity ? `Approved distributors of ${f.entity}.` : "Choose the business first."}>
+                <Field label="Distributor" required hint={f.entity ? `Approved distributors of ${businessLabel(f.entity)}.` : "Choose the business first."}>
                   <CustomerPicker
                     value={dist}
                     onChange={setDist}

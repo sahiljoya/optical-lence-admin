@@ -11,7 +11,7 @@ export const Route = createFileRoute("/_admin/approvals")({
     if (typeof window === "undefined") return;
     if (!hasPermission(OPEN)) throw redirect({ to: "/" });
   },
-  validateSearch: (s) => ({ tab: ["shop", "credit", "over", "sm", "done"].includes(s?.tab) ? s.tab : undefined }),
+  validateSearch: (s) => ({ tab: ["shop", "credit", "over", "sm", "prm", "done"].includes(s?.tab) ? s.tab : undefined }),
   head: () => ({ meta: [{ title: "Approvals — VOC ERP" }] }),
   component: Approvals,
 });

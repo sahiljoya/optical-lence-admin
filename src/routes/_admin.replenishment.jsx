@@ -1,8 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { Replenishment } from '../pages/warehouse/Replenishment.jsx';
-import { requirePermission } from '@/lib/permissions';
+import { requireAccess } from '@/lib/permissions';
+import { canOpenInventory } from '@/lib/roles';
 
 export const Route = createFileRoute('/_admin/replenishment')({
-  beforeLoad: requirePermission('VIEW_INVENTORY'),
+  beforeLoad: requireAccess(canOpenInventory),
   component: Replenishment,
 });

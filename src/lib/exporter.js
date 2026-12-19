@@ -74,6 +74,17 @@ function colWidthsOf(rows) {
 }
 const colsXml = (aoa) => `<cols>${colWidthsOf(aoa.slice(3).length ? aoa.slice(3) : aoa).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>`;
 
+// The files inside every .xlsx: one sheet, its styles and its cells.
+const workbookParts = (sheet, f, styles, sheetXml) => [
+  ["[Content_Types].xml", f('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>')],
+  ["_rels/.rels", f('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')],
+  ["xl/workbook.xml", f(`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(String(sheet).slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>`)],
+  ["xl/_rels/workbook.xml.rels", f('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')],
+  ["xl/styles.xml", f(styles)],
+  ["xl/worksheets/sheet1.xml", f(sheetXml)],
+];
+const TABLE_STYLES = '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
 // aoa: rows of cells; numbers stay numbers; { f, v } is a formula. The first 4 rows and column A are bold.
 export function xlsxBytes(sheet, aoa) {
   const enc = new TextEncoder();
@@ -87,14 +98,43 @@ export function xlsxBytes(sheet, aoa) {
   };
   const rows = aoa.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => cell(v, ri, ci)).join("")}</row>`).join("");
   const f = (s) => enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + s);
-  return zipStore([
-    ["[Content_Types].xml", f('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>')],
-    ["_rels/.rels", f('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')],
-    ["xl/workbook.xml", f(`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(String(sheet).slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets><calcPr fullCalcOnLoad="1"/></workbook>`)],
-    ["xl/_rels/workbook.xml.rels", f('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>')],
-    ["xl/styles.xml", f('<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')],
-    ["xl/worksheets/sheet1.xml", f(`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${colsXml(aoa)}<sheetData>${rows}</sheetData></worksheet>`)],
-  ]);
+  return zipStore(workbookParts(sheet, f, TABLE_STYLES, `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${colsXml(aoa)}<sheetData>${rows}</sheetData></worksheet>`));
+}
+
+// A power chart in the one Excel layout (manual 21.6): the title on row 1, a shaded header, borders,
+// excluded powers beige, a live SUM for every row and column, frozen headings.
+// head = [corner, ...columns]; a cell is a number, "" (to fill), text ("N/A") or null (excluded).
+const CHART_STYLES = (() => {
+  const font = (bold, size, colour) => `<font>${bold ? "<b/>" : ""}<sz val="${size}"/>${colour ? `<color rgb="${colour}"/>` : ""}<name val="Arial"/></font>`;
+  const fill = (rgb) => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const side = (n) => `<${n} style="thin"><color rgb="FFD8DCE6"/></${n}>`;
+  const xf = (f, l, b, centre) => `<xf numFmtId="0" fontId="${f}" fillId="${l}" borderId="${b}" xfId="0" applyFont="1" applyFill="1" applyBorder="1"${centre ? ' applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' : "/>"}`;
+  return `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="4">${font(false, 11)}${font(true, 11)}${font(true, 13, "FF14192B")}${font(false, 9, "FF5B6178")}</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FFEEF1F7")}${fill("FFF2E2C4")}</fills><borders count="2"><border/><border>${["left", "right", "top", "bottom"].map(side).join("")}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7">${xf(0, 0, 1, true)}${xf(1, 0, 1)}${xf(1, 2, 1, true)}${xf(0, 3, 1)}${xf(1, 2, 1, true)}${xf(2, 0, 0)}${xf(3, 0, 0)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+})();
+export function powerChartXlsx({ sheet, title, sub, head, rows }) {
+  const enc = new TextEncoder();
+  const f = (s) => enc.encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + s);
+  const n = head.length - 1, first = 4, last = first + rows.length;
+  const L = (i) => colName(i); // 0 = A
+  const text = (c, r, v, s) => `<c r="${L(c)}${r}" s="${s}" t="inlineStr"><is><t>${esc(v)}</t></is></c>`;
+  const sum = (c, r, range) => `<c r="${L(c)}${r}" s="4"><f>SUM(${range})</f></c>`;
+  const cell = (c, r, v) => {
+    if (v === null) return `<c r="${L(c)}${r}" s="3"/>`;
+    if (v === "" || v === undefined) return `<c r="${L(c)}${r}" s="0"/>`;
+    return typeof v === "number" ? `<c r="${L(c)}${r}" s="0"><v>${v}</v></c>` : text(c, r, v, 0);
+  };
+  const xml = [
+    `<row r="1" ht="22" customHeight="1">${text(0, 1, title, 5)}</row>`,
+    `<row r="2">${text(0, 2, sub || "", 6)}</row>`,
+    `<row r="3">${[...head, "TOTAL"].map((h, i) => text(i, 3, h, 2)).join("")}</row>`,
+    ...rows.map((row, i) => {
+      const r = first + i;
+      return `<row r="${r}">${text(0, r, row[0], 1)}${row.slice(1).map((v, j) => cell(j + 1, r, v)).join("")}${sum(n + 1, r, `B${r}:${L(n)}${r}`)}</row>`;
+    }),
+    `<row r="${last}">${text(0, last, "TOTAL", 4)}${[...head.slice(1), "TOTAL"].map((_, j) => sum(j + 1, last, `${L(j + 1)}${first}:${L(j + 1)}${last - 1}`)).join("")}</row>`,
+  ].join("");
+  const sheetXml = `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" ySplit="3" topLeftCell="B4" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="22" customWidth="1"/><col min="2" max="${n + 1}" width="10" customWidth="1"/><col min="${n + 2}" max="${n + 2}" width="12" customWidth="1"/></cols><sheetData>${xml}</sheetData><mergeCells count="2"><mergeCell ref="A1:${L(n + 1)}1"/><mergeCell ref="A2:${L(n + 1)}2"/></mergeCells></worksheet>`;
+  return zipStore(workbookParts(String(sheet).replace(/[\\/?*[\]:]/g, " "), f, CHART_STYLES, sheetXml));
 }
 
 /* ---------------------------------------------------------------- PDF */
@@ -106,7 +146,7 @@ export function pdfTable(title, sub, head, rows, o = {}) {
   const land = o.landscape != null ? o.landscape : head.length > 7, A3 = o.paper === "A3";
   const W = land ? (A3 ? 1191 : 842) : A3 ? 842 : 595, H = land ? (A3 ? 842 : 595) : A3 ? 1191 : 842;
   const M = 28, fs = o.fs || (head.length > 16 ? 6.5 : 8), lh = fs + 2.5;
-  const lat = (s) => String(s == null ? "" : s).replace(/−/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/₹/g, "Rs ").replace(/·/g, "-").replace(/→/g, "->").replace(/±/g, "+/-").replace(/[^\x00-\xff]/g, "?");
+  const lat = (s) => String(s == null ? "" : s).replace(/−/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/₹/g, "Rs ").replace(/·/g, "-").replace(/→/g, "->").replace(/±/g, "+/-").replace(/[—–]/g, "-").replace(/★/g, "*").replace(/[^\x00-\xff]/g, "?");
   const esc2 = (s) => [...lat(s)].map((ch) => { const c = ch.charCodeAt(0); return ch === "(" || ch === ")" || ch === "\\" ? "\\" + ch : c > 126 ? "\\" + c.toString(8).padStart(3, "0") : ch; }).join("");
   const tw = (s, size) => lat(s).length * size * 0.5;
   const want = head.map((h, j) => Math.min(200, Math.max(tw(h, fs) * 0.8 + 8, ...rows.slice(0, 300).map((r) => tw(r[j], fs) + 8))));
@@ -184,10 +224,12 @@ export function pdfTable(title, sub, head, rows, o = {}) {
 
 /* ---------------------------------------------------------------- print */
 
-// Opens the print window at once (nothing is saved on the computer). o: { landscape, paper, notes, docDate, copies, boldCol0 }
+// Opens the print window at once (nothing is saved on the computer). o: { landscape, paper, notes,
+// docDate, copies, boldCol0, oldNew }. oldNew: in "45 → 52 (+16%)" the old value is blue, the new one red.
 export function printTable(title, sub, head, rows, o = {}) {
   const land = o.landscape != null ? o.landscape : head.length > 7;
-  const td = (v, i) => `<td class="${isNumText(v) ? "n" : ""}${String(v) === "N/A" ? " na" : ""}${o.boldCol0 && i === 0 ? " b" : ""}">${esc(v).replace(/\n/g, "<br>")}</td>`;
+  const pair = (s) => s.replace(/^(\S+) → (\S+)/, '<b style="color:#1d4ed8">$1</b> → <b style="color:#c62828">$2</b>');
+  const td = (v, i) => `<td class="${isNumText(v) ? "n" : ""}${String(v) === "N/A" ? " na" : ""}${o.boldCol0 && i === 0 ? " b" : ""}">${o.oldNew ? pair(esc(v)) : esc(v).replace(/\n/g, "<br>")}</td>`;
   let html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
   @page{size:${o.paper || "A4"} ${land ? "landscape" : "portrait"};margin:10mm}body{font:10px Arial,sans-serif;color:#000;margin:0}
   h1{font-size:15px;margin:0 0 2px}.sub{font-size:10px;color:#333;margin-bottom:6px}.meta{display:flex;justify-content:space-between;font-size:9px;color:#444;margin-bottom:6px;border-bottom:1px solid #999;padding-bottom:4px}

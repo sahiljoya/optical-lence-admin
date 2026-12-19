@@ -3,6 +3,7 @@
 // days); filter chips per kind; "Calendar of" for owners and account managers; click a day to see
 // its list. Times are Indian time (IST).
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SearchSelect } from "@/components/common/SearchSelect";
 import { DateInput } from "@/components/common/DateInput";
 import { Link } from "@tanstack/react-router";
 import { Plus, ChevronLeft, ChevronRight, Loader2, X, CalendarDays, Ship, Phone, IndianRupee, MessageSquare, Repeat, Wallet, Users } from "lucide-react";
@@ -11,6 +12,8 @@ import { notify } from "@/lib/notify";
 import { roleLabel } from "@/lib/roles";
 import { useConfirm } from "@/hooks/useConfirm";
 import { CallWindow } from "@/components/customers/CallWindow";
+import { Modal } from "@/pages/tasks/Tasks";
+import { ExportButton } from "@/components/common/ExportChooser";
 
 const DAY = 24 * 60 * 60 * 1000;
 const IST = 330 * 60 * 1000;
@@ -68,6 +71,9 @@ function Item({ e, onDone, onDelete, onCall, busy }) {
         {e.call && e.customer && onCall && (
           <button type="button" onClick={() => onCall(e)} className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-semibold hover:bg-blue-700 cursor-pointer inline-flex items-center gap-1"><Phone size={13} /> Call</button>
         )}
+        {e.kind === "pay" && (
+          <Link to="/payment-reminders" className="h-8 px-3 inline-flex items-center rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50">Reminders</Link>
+        )}
         {e.customer && (
           <Link to="/customer/$id" params={{ id: String(e.customer._id) }} className="h-8 px-3 inline-flex items-center rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50">Open shop</Link>
         )}
@@ -79,6 +85,51 @@ function Item({ e, onDone, onDelete, onCall, busy }) {
         )}
       </div>
     </li>
+  );
+}
+
+// The list behind Today ›, Overdue › and This week › (manual 8.2; columns in the 1.26 order, 8.3):
+// Date, Party name, Type, Take follow-up, the task or follow-up, Open day. Same order in the download.
+const BUCKET_SUB = { Today: "Due today.", Overdue: "Past the due date and not done (last 60 days).", "This week": "Today and the next 6 days." };
+const dmy = (ms) => fmt(ms, { day: "2-digit", month: "2-digit", year: "numeric" });
+function BucketList({ name, list, loading, today, onClose, onOpenDay, onCall }) {
+  const late = (e) => (e.overdue ? Math.max(1, Math.round((today - dayOf(e.at)) / DAY)) : 0);
+  const what = (e) => (e.customer ? e.sub || e.title : [e.title, e.sub].filter(Boolean).join(" · "));
+  const build = () => ({
+    head: ["Date", "Party name", "Type", "Task / follow-up"],
+    rows: list.map((e) => [dmy(e.at), e.customer?.name || "", (KIND[e.kind] || KIND.own).label, what(e)]),
+  });
+  return (
+    <Modal title={`${name} · ${list.length} ${list.length === 1 ? "item" : "items"}`} sub={BUCKET_SUB[name]} wide onClose={onClose}
+      footer={<>
+        <ExportButton title={`My Calendar · ${name}`} build={build} label="Excel · PDF · Print" disabled={!list.length} />
+        <button type="button" onClick={onClose} className="vw-btn-primary h-9 px-4 text-[13px]">Close</button>
+      </>}>
+      {loading ? (
+        <div className="py-10 grid place-items-center text-slate-400"><Loader2 className="animate-spin" size={22} /></div>
+      ) : (
+        <table className="w-full text-[13px]">
+          <thead className="bg-slate-50 text-slate-500 text-[12px] sticky top-0">
+            <tr>{["Date", "Party name", "Type", "Take follow-up", "Task / follow-up", ""].map((h) => <th key={h} className="text-left font-semibold px-3 py-2">{h}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.map((e) => (
+              <tr key={e.id}>
+                <td className="px-3 py-2 whitespace-nowrap text-[12px]">{dmy(e.at)}{late(e) > 0 && <div style={{ color: "var(--down)" }}>{late(e)} days late</div>}</td>
+                <td className="px-3 py-2">{e.customer ? <Link to="/customer/$id" params={{ id: String(e.customer._id) }} className="font-semibold text-blue-700 hover:underline">{e.customer.name}</Link> : <span className="text-slate-400">—</span>}</td>
+                <td className="px-3 py-2 text-[12px]">{(KIND[e.kind] || KIND.own).label}</td>
+                <td className="px-3 py-2">{e.customer && (
+                  <button type="button" onClick={() => onCall(e)} className="h-8 px-3 rounded-lg bg-blue-600 text-white text-[12px] font-semibold hover:bg-blue-700 cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"><Phone size={13} /> Take follow-up</button>
+                )}</td>
+                <td className="px-3 py-2 text-[12px]"><b className="text-slate-800">{what(e)}</b></td>
+                <td className="px-3 py-2 text-right"><button type="button" onClick={() => onOpenDay(dayOf(e.at))} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap">Open day</button></td>
+              </tr>
+            ))}
+            {!list.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-slate-400">Nothing here</td></tr>}
+          </tbody>
+        </table>
+      )}
+    </Modal>
   );
 }
 
@@ -186,9 +237,8 @@ function AddEvent({ date, calendarUser, canForOthers, people, onClose, onAdded }
             {canForOthers && (
               <label className="block">
                 <span className="block text-[13px] font-semibold text-slate-700 mb-1">For</span>
-                <select value={form.for} onChange={(e) => { set("for", e.target.value); setShop(null); }} className={inputCls(false)}>
-                  {people.map((p) => <option key={p._id} value={p._id}>{p.name} · {roleLabel(p.role)}</option>)}
-                </select>
+                <SearchSelect value={form.for} onChange={(v) => { set("for", v); setShop(null); }} inputClassName={inputCls(false)} ariaLabel="For"
+                  options={people.map((p) => ({ value: p._id, label: `${p.name} · ${roleLabel(p.role)}` }))} />
               </label>
             )}
           </div>
@@ -215,6 +265,7 @@ export function MyCalendar() {
   const [busyId, setBusyId] = useState(null);
   const [adding, setAdding] = useState(null); // date (YYYY-MM-DD) of the Add event window
   const [calling, setCalling] = useState(null); // shop id of the call window (manual 13)
+  const [bucket, setBucket] = useState(null); // { name, list, loading } of a Today / Overdue / This week list
   const listRef = useRef(null);
 
   useEffect(() => { calendarService.people().then((r) => setPeople(r.data || [])).catch(() => setPeople([])); }, []);
@@ -264,6 +315,22 @@ export function MyCalendar() {
     setTimeout(() => listRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
   };
 
+  // Today › / Overdue › / This week › (8.2): the same rules as the boxes (server: summary).
+  const openBucket = async (name) => {
+    setBucket({ name, list: [], loading: true });
+    try {
+      const t = dayOf(Date.now());
+      const [a, b] = name === "This week" ? [t, t + 7 * DAY] : [t - 60 * DAY, t + DAY];
+      const res = await calendarService.get({ user: calUser, from: a, to: b });
+      const all = res.data?.events || [];
+      const list = all.filter((e) => (name === "Today" ? e.at >= t && e.at < t + DAY : name === "Overdue" ? e.overdue : e.at >= t)).sort((x, y) => x.at - y.at);
+      setBucket({ name, list, loading: false });
+    } catch (err) {
+      setBucket(null);
+      notify.error(err.message || "Could not load the list.");
+    }
+  };
+
   const toggleDone = async (e) => {
     setBusyId(e.id);
     try { await calendarService.setDone(e.id, !e.done); await load(); }
@@ -290,8 +357,7 @@ export function MyCalendar() {
         <div className="flex-1">
           <h1 className="text-[22px] font-bold text-slate-900">{!u || u.self ? "My Calendar" : `${u.name}’s calendar`}</h1>
           <p className="text-[13px] text-slate-500 max-w-2xl">
-            Fills itself from your work{u?.role === "purchase" ? ": purchase orders on the way" : ""}. Add your own events too.
-            Calls, promises to pay, grievances and usual follow-ups come from the call log (press Call on one to log the call). Payment plans and reminders come from Billing › Payment reminders. Repeat orders and cheques join with their screens.
+            Fills itself from your work: calls you booked, promises to pay, grievances, follow-ups{u?.role === "accounts" ? ", instalments, cheques and collectors" : u?.role === "purchase" ? ", purchase orders on the way" : ", repeat orders"}. Add your own events too.
           </p>
         </div>
         <button type="button" onClick={() => setAdding(isoOf(view === "month" ? selected : today))} className="vw-btn-primary h-10 px-4 inline-flex items-center gap-1.5 text-[13px] self-start"><Plus size={16} /> Add event</button>
@@ -299,11 +365,11 @@ export function MyCalendar() {
 
       <div className="grid gap-3 grid-cols-3 max-w-2xl">
         {[["Today", summary.today, "on your calendar", "orange"], ["Overdue", summary.overdue, "past date, not done", "pink"], ["This week", summary.week, "", "purple"]].map(([l, n, sub, tone]) => (
-          <div key={l} className="vw-card p-3 sm:p-4 border-l-4" style={{ borderLeftColor: `var(--t-${tone}-ic)` }}>
-            <div className="text-[12px] text-slate-500">{l}</div>
+          <button type="button" key={l} onClick={() => openBucket(l)} title="Open the list" className="vw-card p-3 sm:p-4 border-l-4 text-left cursor-pointer hover:shadow-md transition-shadow" style={{ borderLeftColor: `var(--t-${tone}-ic)` }}>
+            <div className="text-[12px] text-slate-500">{l} ›</div>
             <div className="text-[22px] font-bold" style={{ color: n && tone !== "purple" ? `var(--t-${tone}-ic)` : "var(--ink)" }}>{n}</div>
             {sub && <div className="text-[11px] text-slate-400 hidden sm:block">{sub}</div>}
-          </div>
+          </button>
         ))}
       </div>
 
@@ -329,9 +395,8 @@ export function MyCalendar() {
         {people.length > 1 && (
           <label className="flex items-center gap-2 text-[13px] text-slate-600">
             Calendar of
-            <select value={calUser || (u ? String(u._id) : "")} onChange={(e) => setCalUser(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700 cursor-pointer">
-              {people.map((p) => <option key={p._id} value={p._id}>{p.name} · {roleLabel(p.role)}</option>)}
-            </select>
+            <span className="w-60"><SearchSelect value={calUser || (u ? String(u._id) : "")} onChange={(v) => setCalUser(v)} ariaLabel="Calendar of"
+              options={people.map((p) => ({ value: p._id, label: `${p.name} · ${roleLabel(p.role)}` }))} /></span>
           </label>
         )}
       </div>
@@ -449,6 +514,12 @@ export function MyCalendar() {
             else load();
           }}
         />
+      )}
+      {bucket && (
+        <BucketList name={bucket.name} list={bucket.list} loading={bucket.loading} today={today}
+          onClose={() => setBucket(null)}
+          onOpenDay={(d) => { setBucket(null); setView("month"); setCursor(d); openDay(d); }}
+          onCall={(e) => setCalling(String(e.customer._id))} />
       )}
       {calling && <CallWindow customerId={calling} onClose={() => setCalling(null)} onSaved={() => load()} />}
       {confirmDialog}

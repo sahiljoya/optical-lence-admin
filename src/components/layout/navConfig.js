@@ -7,6 +7,7 @@ import {
   MapPin,
   Home,
   Users,
+  BadgeCheck,
   ClipboardList,
   Package,
   Receipt,
@@ -28,9 +29,17 @@ import {
   Lock,
   ListTodo,
   CalendarDays,
+  MessagesSquare,
+  BellRing,
+  StickyNote,
+  Hash,
+  UsersRound,
+  Grid3x3,
+  LayoutGrid,
+  ArrowUpDown,
 } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
-import { homeKind, canOpenSalesIntel, isWorkHomeUser } from "@/lib/roles";
+import { homeKind, canOpenSalesIntel, isWorkHomeUser, canOpenPaymentReminders, canOpenInventory, currentUser } from "@/lib/roles";
 
 // The side menu (manual section 5.1). An item shows only when the role has the right for it.
 // `badge` names a count from GET /admin/nav-counts (the red number: something is waiting there).
@@ -39,15 +48,40 @@ import { homeKind, canOpenSalesIntel, isWorkHomeUser } from "@/lib/roles";
 export const NAV = [
   {
     key: "home", label: "Dashboard", icon: Home, to: "/", exact: true,
-    // Tasks: every role (manual section 7); the red number = open tasks given to me.
     children: [
       // Sales Intelligence (manual 6.3): owners, sales reviewers, salespeople (it is their home) and account managers.
       { key: "salesintel", label: "Sales Intelligence", icon: LineChart, to: "/sales-intelligence", gate: "salesintel" },
-      { key: "tasks", label: "Tasks", icon: ListTodo, to: "/tasks", badge: "tasks" },
     ],
   },
   // My Calendar (manual section 8): not warehouse or dispatch. Red number = today's + overdue events.
   { key: "calendar", label: "My Calendar", icon: CalendarDays, to: "/calendar", perm: "USE_CALENDAR", badge: "calendar" },
+  // Interaction (manual 7): Tasks, Follow-ups & calls, Payment reminders, Approvals, Notes, Hashtag
+  // Library, Team Overview. Everyone has Tasks, so everyone has the group.
+  {
+    key: "interaction",
+    label: "Interaction",
+    icon: MessagesSquare,
+    to: "/tasks",
+    children: [
+      // Tasks: every role (manual section 7); the red number = open tasks given to me.
+      { key: "tasks", label: "Tasks", icon: ListTodo, to: "/tasks", badge: "tasks" },
+      { key: "followups", label: "Follow-ups & calls", icon: PhoneCall, to: "/followups", perm: "VIEW_CUSTOMERS", badge: "followups" },
+      { key: "reminders", label: "Payment reminders", icon: BellRing, to: "/payment-reminders", gate: "reminders", badge: "reminders" },
+      {
+        key: "ix-approvals",
+        label: "Approvals",
+        icon: CheckCircle2,
+        to: "/approvals",
+        perm: ["APPROVE_CUSTOMER", "APPROVE_CREDIT_LIMIT", "APPROVE_DISCOUNT", "REQUEST_CREDIT_LIMIT", "REQUEST_DISCOUNT", "VIEW_PURCHASING", "MANAGE_SUPER_MASTER"],
+        badge: "approvals",
+      },
+      // Notes, Hashtag Library: everyone. Team Overview: owners and reviewers (manual 7.5, 7.6).
+      // Cancelled Power joins with section 26.6 (Dispatch Desk).
+      { key: "notes", label: "Notes", icon: StickyNote, to: "/notes" },
+      { key: "hashtags", label: "Hashtag Library", icon: Hash, to: "/hashtags" },
+      { key: "team", label: "Team Overview", icon: UsersRound, to: "/team-overview", gate: "team" },
+    ],
+  },
   {
     key: "customers",
     label: "Customers",
@@ -64,14 +98,6 @@ export const NAV = [
         to: "/approvals",
         perm: ["APPROVE_CUSTOMER", "APPROVE_CREDIT_LIMIT", "APPROVE_DISCOUNT", "REQUEST_CREDIT_LIMIT", "REQUEST_DISCOUNT", "VIEW_PURCHASING", "MANAGE_SUPER_MASTER"],
         badge: "approvals",
-      },
-      {
-        key: "followups",
-        label: "Order follow-ups",
-        icon: PhoneCall,
-        to: "/followups",
-        perm: "VIEW_CUSTOMERS",
-        badge: "followups",
       },
       {
         key: "devices",
@@ -109,6 +135,8 @@ export const NAV = [
       { key: "new-order", label: "New Order", icon: Plus, to: "/orders/new", perm: "PLACE_ORDER" },
       { key: "shop-requests", label: "Shop Requests", icon: MessageSquare, to: "/shop-requests", perm: "VIEW_ORDERS", badge: "requests" },
       { key: "rx-requests", label: "RX requests", icon: Glasses, to: "/rx-requests", perm: "VIEW_ORDERS", badge: "rx" },
+      { key: "price-confirmations", label: "Stock Price Confirmations", icon: BadgeCheck, to: "/price-confirmations", perm: "VIEW_PRICES" },
+      { key: "disputed-orders", label: "Disputed Orders", icon: ShieldAlert, to: "/disputed-orders", perm: "VIEW_ORDERS" },
     ],
   },
   {
@@ -124,20 +152,51 @@ export const NAV = [
         label: "Super Masters",
         icon: Lock,
         to: "/purchasing/super-masters",
-        // Manual 22: owners, reviewers (PURCHASE_REVIEW), the Super Masters & N/A person, purchase.
-        perm: ["VIEW_PURCHASING", "PURCHASE_REVIEW", "MARK_NA"],
+        // Manual 22: owners, purchase reviewers and the purchase team.
+        perm: "VIEW_PURCHASING",
       },
+      // Manual 21.6: for everyone who sees products.
+      { key: "pcgen", label: "Power Chart Generator", icon: Grid3x3, to: "/power-chart-generator", perm: "VIEW_PRODUCTS" },
+    ],
+  },
+  // Manual 23 / simulator NAV: right after Products. Not for account managers.
+  {
+    key: "inventory",
+    label: "Inventory Management",
+    icon: LayoutGrid,
+    to: "/inventory",
+    gate: "inventory",
+    children: [
+      { key: "running", label: "Running Stock", icon: Grid3x3, to: "/inventory/running", gate: "inventory" },
+      { key: "refill", label: "Reserve Stock", icon: RefreshCw, to: "/replenishment", gate: "inventory" },
+      { key: "rmbuild", label: "Rack Master Builder", icon: LayoutGrid, to: "/inventory/rack-builder", gate: "inventory" },
+      { key: "rackm", label: "Rack Masters", icon: LayoutGrid, to: "/inventory/rack-masters", gate: "inventory" },
+      { key: "placements", label: "Placements", icon: MapPin, to: "/inventory/placements", gate: "inventory" },
+      { key: "movements", label: "Stock Movements", icon: ArrowUpDown, to: "/inventory/movements", gate: "inventory" },
+      { key: "locations", label: "Locations", icon: MapPin, to: "/inventory/locations", gate: "inventory" },
+      { key: "racks", label: "Rack view", icon: LayoutGrid, to: "/inventory/racks", gate: "inventory" },
+      { key: "stockkinds", label: "Stock kinds & boxes", icon: Package, to: "/inventory/stock-kinds", gate: "inventory" },
     ],
   },
   { key: "media", label: "Marketing Media", icon: ImageIcon, to: "/media", perm: "VIEW_PRODUCTS" },
-  // Manual 20: one top-level item; salespeople and everyone who may see prices can open it.
-  { key: "pricelists", label: "Price List Management", icon: Tag, to: "/price-lists", perm: "VIEW_PRICES" },
   {
     key: "findlens",
     label: "Find My Lens",
     icon: Search,
     to: "/find-my-lens",
     perm: ["VIEW_INVENTORY", "FIND_LENS"],
+  },
+  // Manual 20 / simulator NAV: right after Find My Lens; salespeople and everyone who may see prices.
+  {
+    key: "pricelists",
+    label: "Price List Management",
+    icon: Tag,
+    to: "/price-lists",
+    perm: "VIEW_PRICES",
+    children: [
+      { key: "pricelists-home", label: "Price List Management", icon: Tag, to: "/price-lists", perm: "VIEW_PRICES" },
+      { key: "dpcharge", label: "Different power charge", icon: Glasses, to: "/power-charge", perm: "VIEW_PRICES" },
+    ],
   },
   {
     key: "billing",
@@ -171,18 +230,11 @@ export const NAV = [
     badge: "pick",
   },
   {
-    key: "refill",
-    label: "Reserve Stock",
-    icon: RefreshCw,
-    to: "/replenishment",
-    perm: "VIEW_INVENTORY",
-  },
-  {
     key: "purchasing",
     label: "Purchasing",
     icon: ShoppingCart,
     to: "/purchasing",
-    perm: ["VIEW_PURCHASING", "VIEW_PURCHASE_ORDERS", "PURCHASE_REVIEW", "MARK_NA"],
+    perm: ["VIEW_PURCHASING", "VIEW_PURCHASE_ORDERS"],
   },
   {
     key: "returns",
@@ -204,7 +256,7 @@ export const NAV = [
   { key: "activity", label: "Activity Logs", icon: History, to: "/logs", perm: "VIEW_AUDIT_LOG" },
 ];
 
-const GATES = { salesintel: () => canOpenSalesIntel() && homeKind() !== "sales" };
+const GATES = { salesintel: () => canOpenSalesIntel() && homeKind() !== "sales", reminders: canOpenPaymentReminders, inventory: canOpenInventory, team: () => ["admin", "accounts"].includes(currentUser()?.role?.name) };
 const allowed = (item) => (!item.perm || hasPermission(item.perm)) && (!item.gate || GATES[item.gate]());
 
 // The menu this user may see: top items and, under each, the sub-items they may open.
@@ -235,9 +287,32 @@ export function activeNav(nav, pathname) {
       for (const p of c.paths) {
         const ok =
           p.endsWith("/") && p !== "/" ? pathname.startsWith(p) : matches(pathname, p, c.exact);
-        if (ok && p.length > best.len) best = { top, item: c.item, len: p.length };
+        // A sub-item with the same path as its own top item wins (Interaction › Tasks opens /tasks);
+        // otherwise the first, longest match (Approvals sits under Interaction and Customers).
+        const childOfSameTop = p.length === best.len && best.top === top && best.item === top;
+        if (ok && (p.length > best.len || childOfSameTop)) best = { top, item: c.item, len: p.length };
       }
     }
   }
   return best;
+}
+
+// Pages open from the menu as they were left (manual 5.2): the tab, filters and search a page keeps
+// in its address are remembered per menu item for this browser tab, and the menu link opens them
+// again. Only the page itself (not a shop or order opened from it).
+const LAST_KEY = "voc_menu_last";
+const lastPages = () => {
+  try { return JSON.parse(sessionStorage.getItem(LAST_KEY) || "{}"); } catch { return {}; }
+};
+export function rememberPage(item, pathname, search) {
+  if (!item || pathname !== item.to) return;
+  const all = lastPages();
+  const has = search && typeof search === "object" && Object.keys(search).length > 0;
+  if (has) all[item.key] = search; else delete all[item.key];
+  try { sessionStorage.setItem(LAST_KEY, JSON.stringify(all)); } catch { /* storage full or blocked */ }
+}
+// Props for a menu <Link>: { to, search } with the remembered tab and filters, if any.
+export function menuLink(item) {
+  const search = lastPages()[item.key];
+  return search ? { to: item.to, search } : { to: item.to };
 }

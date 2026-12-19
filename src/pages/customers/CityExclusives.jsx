@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { SearchSelect } from "@/components/common/SearchSelect";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Loader2, Search } from "lucide-react";
 import { customerService } from "@/services/customerService";
 import { notify } from "@/lib/notify";
 import { useConfirm } from "@/hooks/useConfirm";
+import { newProductDraft } from "@/pages/products/NewProduct";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import "@/styles/veriwide.css";
@@ -45,6 +47,98 @@ function ProductBox({ city, value, onChange }) {
         </div>
       )}
     </div>
+  );
+}
+
+// Salespeople and everyone else who cannot change rules (manual 14, simulator 11720): read only.
+// Choose a City: each product on hold there, the shops allowed to see it, Blocked for everyone
+// else. Optionally a Product: every city where it is blocked and the allowed shops there.
+const cityKey = (c) => String(c || "").trim().replace(/\s+/g, " ").toLowerCase();
+// Opened from step 3 of New product (manual 21.2): the way back to the draft.
+function DraftBanner() {
+  const navigate = useNavigate();
+  const search = useSearch({ strict: false }) || {};
+  if (!search.np || !newProductDraft()) {
+    return null;
+  }
+  return (
+    <div className="rounded-xl border border-blue-100 bg-blue-50 text-blue-900 px-4 py-2.5 mt-1 mb-4 text-[13px] flex flex-wrap items-center gap-3">
+      <span>Opened from New Product. Your product draft is kept.</span>
+      <button type="button" className="vw-btn-primary h-8 px-3 rounded-lg text-[12.5px] font-semibold" onClick={() => navigate({ to: "/products", search: { new: 1 } })}>Back to the New Product draft</button>
+    </div>
+  );
+}
+
+function CityExclusivesReadOnly() {
+  const [cities, setCities] = useState([]);
+  const [rules, setRules] = useState(null);
+  const [city, setCity] = useState(() => sessionStorage.getItem("voc_cx_city") || "");
+  const [pid, setPid] = useState(() => sessionStorage.getItem("voc_cx_pid") || "");
+  useEffect(() => {
+    customerService.getExclusiveCities().then((r) => setCities(r.data?.list || [])).catch(() => {});
+    customerService.getCityExclusives({ show: "active", limit: 2000 }).then((r) => setRules(r.data?.list || [])).catch((e) => { setRules([]); notify.error(e.message || "Could not load the rules."); });
+  }, []);
+  useEffect(() => { try { sessionStorage.setItem("voc_cx_city", city); sessionStorage.setItem("voc_cx_pid", pid); } catch { /* private mode */ } }, [city, pid]);
+  const R = rules || [];
+  const prods = [...new Map(R.map((x) => [String(x.product?._id || ""), x.product])).values()].filter((p) => p && p._id).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const pLabel = (p) => `${p?.name || "Product"}${p?.range ? ` · ${p.range}` : ""}`;
+  const allowed = (x) => (
+    <>
+      {x.allowed.map((s, i) => <span key={s._id}>{i ? ", " : ""}<Link to={`/customer/${s._id}`} className="text-blue-600 hover:underline">{s.name}</Link></span>)}
+      {x.allowed_other_business ? <span className="text-slate-500">{x.allowed.length ? " + " : ""}{x.allowed_other_business} of the other business</span> : null}
+    </>
+  );
+  let body = null;
+  if (rules && pid) {
+    const L = R.filter((x) => String(x.product?._id) === pid && (!city || cityKey(x.city) === cityKey(city)));
+    const p = prods.find((x) => String(x._id) === pid);
+    body = (
+      <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
+        <div className="px-4 py-3 border-b border-slate-100 font-bold text-slate-900">{pLabel(p)} · blocked in {L.length} cit{L.length === 1 ? "y" : "ies"}</div>
+        <table className="w-full text-[13px]">
+          <thead><tr className="border-b border-slate-100"><th className={th}>City</th><th className={th}>Allowed shops</th></tr></thead>
+          <tbody className="divide-y divide-slate-50">
+            {L.map((x) => <tr key={x._id}><td className={td}><b>{x.city}</b></td><td className={`${td} text-[12px]`}>{allowed(x)}</td></tr>)}
+            {!L.length && <tr><td colSpan={2} className="py-10 text-center text-slate-500">Not blocked anywhere{city ? ` in ${city}` : ""}.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    );
+  } else if (rules && city) {
+    const L = R.filter((x) => cityKey(x.city) === cityKey(city));
+    body = (
+      <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
+        <div className="px-4 py-3 border-b border-slate-100 font-bold text-slate-900">{city} · {L.length} product{L.length === 1 ? "" : "s"} on hold for named shops</div>
+        <table className="w-full text-[13px]">
+          <thead><tr className="border-b border-slate-100"><th className={th}>Product</th><th className={th}>Allowed shops</th><th className={th}>Everyone else in {city}</th></tr></thead>
+          <tbody className="divide-y divide-slate-50">
+            {L.map((x) => <tr key={x._id}><td className={td}><b>{x.product?.name}</b><div className="text-[11px] text-slate-500">{[x.product?.range, x.product?.code].filter(Boolean).join(" · ")}</div></td><td className={`${td} text-[12px]`}>{allowed(x)}</td><td className={td}><span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200">Blocked</span></td></tr>)}
+            {!L.length && <tr><td colSpan={3} className="py-10 text-center text-slate-500">No product is on hold in this city. Every product can be sold to every shop here.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  return (
+    <>
+      <DraftBanner />
+      <div className="mt-1 sm:mt-2 mb-4">
+        <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">City Exclusives</h1>
+        <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-3xl">Read-only. Only owners and reviewers change these rules.</p>
+        <BusinessScopeNote subject="shops" />
+      </div>
+      <div className="vw-card p-4 mb-4 grid grid-cols-1 md:grid-cols-2 gap-3 max-w-3xl">
+        <label className="block"><Lbl>City</Lbl><SearchSelect inputClassName={inp} ariaLabel="City" value={city} onChange={(v) => setCity(v || "")} options={[{ value: "", label: "Choose a city" }, ...cities.map((c) => ({ value: c.city, label: c.city }))]} /></label>
+        <label className="block"><Lbl>Product (optional)</Lbl>
+          <select value={pid} onChange={(e) => setPid(e.target.value)} className={inp}>
+            <option value="">All products</option>
+            {prods.map((p) => <option key={p._id} value={String(p._id)}>{pLabel(p)}</option>)}
+          </select>
+        </label>
+      </div>
+      {!rules ? <div className="py-10 text-center text-slate-400"><Loader2 size={15} className="inline animate-spin mr-1.5" />Loading…</div>
+        : body || <div className="vw-card p-4 text-[13px] text-blue-800 bg-blue-50 border border-blue-100">Choose a city to see which products are on hold there and which shops are allowed; add a product to see where it is blocked.</div>}
+    </>
   );
 }
 
@@ -95,9 +189,11 @@ export function CityExclusives() {
     catch (e) { notify.error(e.message); }
   };
   const rows = data?.list || [];
+  if (data && !canManage) return <CityExclusivesReadOnly />;
 
   return (
     <>
+      <DraftBanner />
       <div className="mt-1 sm:mt-2 mb-4">
         <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">City Exclusives</h1>
         <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-3xl">Which customers in a city may see a product. Everyone else in that city does not see it in New Order or in their app.</p>
@@ -108,7 +204,7 @@ export function CityExclusives() {
         <div className="vw-card p-4 sm:p-5 flex flex-col gap-4 mb-4">
           <div><h3 className="font-bold text-slate-900">City Exclusives</h3><p className="text-[12px] text-slate-500">Choose which customer(s) in a city may see a product in their app and in New Order. Every other customer in that city does not see the product at all.</p></div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="block"><Lbl>Select city</Lbl><select className={inp} value={city} onChange={(e) => { setCity(e.target.value); }}>{cities.map((c) => <option key={c.city} value={c.city}>{c.city} · {c.shops} shops</option>)}</select></label>
+            <label className="block"><Lbl>Select city</Lbl><SearchSelect inputClassName={inp} ariaLabel="Select city" value={city} onChange={(v) => setCity(v)} options={cities.map((c) => ({ value: c.city, label: `${c.city} · ${c.shops} shops` }))} /></label>
             <div><Lbl>Select product</Lbl><ProductBox city={city} value={product} onChange={setProduct} /></div>
           </div>
           {product && (

@@ -43,7 +43,7 @@ export function CustomerOnboard() {
 
   useEffect(() => {
     if (!hasPermission("CREATE_CUSTOMER")) {
-      notify.error("Access denied. Only Owner, Accounts, and Sales team can onboard customers.");
+      notify.error("Only an owner or a reviewer adds a new shop. Ask one of them.");
       navigate({ to: "/customers" });
     }
   }, []);

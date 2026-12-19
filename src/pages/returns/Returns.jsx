@@ -11,6 +11,7 @@ import { notify } from "@/lib/notify";
 import { returnService } from "@/services/returnService";
 import { customerService } from "@/services/customerService";
 import { hasPermission } from "@/lib/permissions";
+import { businessLabel } from "@/lib/roles";
 import "@/styles/veriwide.css";
 import { formatPower as formatPowerText } from "@/lib/power";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
@@ -488,7 +489,7 @@ export function Returns() {
                       </div>
                       <div className="flex items-center gap-1.5 mt-1">
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-                          {ret.entity}
+                          {businessLabel(ret.entity)}
                         </span>
                         {ret.isExcessReturn && (
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1" title="Customer returns unusually often">
@@ -745,7 +746,7 @@ export function Returns() {
                     <div className="text-[12px] text-slate-600 font-medium mt-0.5">{selectedReturn.customer_id?.name} ({selectedReturn.customer_id?.city})</div>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
-                    {selectedReturn.entity}
+                    {businessLabel(selectedReturn.entity)}
                   </span>
                 </div>
                 <div className="mt-2.5 pt-2.5 border-t border-slate-200/60 text-[12px] text-slate-700">

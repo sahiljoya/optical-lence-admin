@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
 import { FileText } from "lucide-react";
 import { runExport } from "@/lib/exporter";
 import { notify } from "@/lib/notify";
@@ -80,4 +81,57 @@ export function ExportButton({ title, build, label = "Print · PDF · Excel", cl
       {open && <ExportChooser title={title} count={count} onPick={pick} onClose={() => setOpen(false)} />}
     </>
   );
+}
+
+// For lists the screen loads in pages: the rows are fetched from the server first (all of this
+// tab, search and filters), then the same Print / Excel / PDF window opens.
+//   const exp = useExport();
+//   <button onClick={() => exp.start("Customers · Credit", async () => ({ head, rows, sub }))} disabled={exp.busy}>…
+//   {exp.dialog}
+// load() returns null (after its own message) when there is nothing to export.
+export function useExport() {
+  const [job, setJob] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const start = async (title, load) => {
+    setBusy(true);
+    try {
+      const data = await load();
+      if (data) setJob({ title, data });
+    } catch (e) {
+      notify.error(e?.message || "Could not load the rows");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pick = (kind) => {
+    const { title, data } = job;
+    setJob(null);
+    try {
+      const { head, rows, ...o } = data;
+      const name = runExport(kind, title, head || [], rows || [], o);
+      if (kind !== "print") notify.success("Downloaded " + name);
+    } catch (e) {
+      notify.error(e?.message || "Could not make the file");
+    }
+  };
+  const dialog = job ? <ExportChooser title={job.title} count={(job.data.rows || []).length} onPick={pick} onClose={() => setJob(null)} /> : null;
+  return { start, busy, dialog };
+}
+
+// The same window from plain code (no hook): openExport("Price change history", head, rows, { sub }).
+export function openExport(title, head, rows, o = {}) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const close = () => { root.unmount(); host.remove(); };
+  const pick = (kind) => {
+    close();
+    try {
+      const name = runExport(kind, title, head || [], rows || [], o);
+      if (kind !== "print") notify.success("Downloaded " + name);
+    } catch (e) {
+      notify.error(e?.message || "Could not make the file");
+    }
+  };
+  root.render(<ExportChooser title={title} count={(rows || []).length} onPick={pick} onClose={close} />);
 }

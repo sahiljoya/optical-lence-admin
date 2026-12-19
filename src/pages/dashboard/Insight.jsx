@@ -32,7 +32,7 @@ function Kpi({ tone, icon: Icon, label, value, delta, sub }) {
 
 export function Insight({ kind, period = "month", type = "" }) {
   const navigate = useNavigate();
-  const [data, setData] = useState(null);
+  const [loaded, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const user = currentUser();
 
@@ -41,13 +41,16 @@ export function Insight({ kind, period = "month", type = "" }) {
     setLoading(true);
     dashboardService
       .getInsight(kind, period, type)
-      .then((res) => { if (alive) setData(res.data || null); })
+      .then((res) => { if (alive) setData(res.data ? { ...res.data, _kind: kind } : null); })
       .catch((err) => { if (alive) { setData(null); notify.error(err.message || "Could not load this page."); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [kind, period, type]);
 
   const go = (patch) => navigate({ to: "/dashboard/$kind", params: { kind: patch.kind || kind }, search: { period: patch.period ?? period, type: (patch.type ?? type) || undefined } });
+  // Moving from one detail tab to another: the last tab's figures have other fields, so they are
+  // not shown under the new tab (that crashed the page) until its own figures arrive.
+  const data = loaded && loaded._kind === kind ? loaded : null;
   const P = data?.period;
 
   return (
@@ -109,13 +112,13 @@ export function Insight({ kind, period = "month", type = "" }) {
                       <>
                         <div className="text-[22px] font-bold text-slate-800">{inr(s.aov)}</div>
                         <div className="text-[12px]"><Delta value={s.aovDelta} /> <span className="text-slate-500">vs {P.cmp}</span></div>
-                        <div className="text-[11px] text-slate-400">{num(s.orders)} orders · {s.orders ? (s.pieces / s.orders).toFixed(1) : 0} pieces an order on average</div>
+                        <div className="text-[11px] text-slate-400">{num(s.orders)} orders · {s.orders ? (s.pieces / 2 / s.orders).toFixed(1) : 0} pairs an order on average</div>
                       </>
                     ) : (
                       <>
                         <div className="text-[22px] font-bold text-slate-800">{num(s.orders)}</div>
                         <div className="text-[12px]"><Delta value={s.ordersDelta} /> <span className="text-slate-500">vs {P.cmp}</span></div>
-                        <div className="text-[11px] text-slate-400">{s.share}% of all orders · {num(s.pieces)} pieces</div>
+                        <div className="text-[11px] text-slate-400">{s.share}% of all orders · {num(s.pieces / 2)} pairs</div>
                       </>
                     )}
                   </div>
@@ -128,7 +131,7 @@ export function Insight({ kind, period = "month", type = "" }) {
             <>
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
                 <Kpi tone="green" icon={Package} label="Orders" value={num(data.kpis.orders)} delta={<Delta value={data.kpis.ordersDelta} />} sub={`vs ${P.cmp}`} />
-                <Kpi tone="blue" icon={BarChart3} label="Pieces ordered" value={num(data.kpis.pieces)} delta={<Delta value={data.kpis.piecesDelta} />} />
+                <Kpi tone="blue" icon={BarChart3} label="Pairs ordered" value={num(data.kpis.pieces / 2)} delta={<Delta value={data.kpis.piecesDelta} />} />
                 <Kpi tone="teal" icon={Users} label="Customers who ordered" value={num(data.kpis.customers)} delta={<Delta value={data.kpis.customersDelta} />} />
                 <Kpi tone="orange" icon={Clock} label="Urgent orders" value={num(data.kpis.urgent)} sub="in this period" />
               </div>
@@ -154,7 +157,7 @@ export function Insight({ kind, period = "month", type = "" }) {
               <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
                 <Kpi tone="purple" icon={Tag} label="Avg order value" value={inr(data.kpis.aov)} delta={<Delta value={data.kpis.aovDelta} />} sub={`vs ${P.cmp}`} />
                 <Kpi tone="blue" icon={BarChart3} label="Median order" value={inr(data.kpis.median)} sub="half the orders are below this" />
-                <Kpi tone="green" icon={Package} label="Pieces per order" value={data.kpis.piecesPerOrder.toFixed(1)} />
+                <Kpi tone="green" icon={Package} label="Pairs per order" value={(data.kpis.piecesPerOrder / 2).toFixed(1)} />
                 <Kpi tone="orange" icon={Tag} label="Largest order" value={inr(data.kpis.largest)} />
               </div>
               <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">

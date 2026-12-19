@@ -23,7 +23,7 @@ const fmtDate = (d, withTime = false) => {
 const fmtPower = (item) => formatPowerText(item);
 const productText = (p) =>
   p && typeof p === "object"
-    ? [p.brand, p.product_name, p.index, p.base, p.coating].filter((v) => v !== null && v !== undefined && v !== "").join(" ")
+    ? (p.name_from_parts ? [p.product_name] : [p.brand, p.product_name, p.index, p.base, p.coating]).filter((v) => v !== null && v !== undefined && v !== "").join(" ")
     : "Product";
 
 const STATUS_TONE = {

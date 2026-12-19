@@ -119,7 +119,7 @@ export function PickList() {
       }
     } catch (e) {
       console.error(e);
-      notify.error("Error updating order status");
+      notify.error(e.message || "Error updating order status");
     }
     setIsAdvancing(false);
   };
@@ -176,7 +176,7 @@ export function PickList() {
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-[13px] text-slate-800">{o.order_number}</span>
+                    <span className="font-bold text-[13px] text-slate-800 flex items-center gap-1.5">{o.order_number}{o.disputed?.at && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-rose-600 text-white" title="Held in the warehouse until Accounts moves it out">Disputed</span>}</span>
                     {o.is_urgent && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 bg-rose-100 text-rose-700 text-[9px] font-bold rounded">
                         <Zap size={11} className="text-rose-600" /> URGENT
@@ -242,7 +242,9 @@ export function PickList() {
                     {detail.status}
                   </span>
 
-                  {canManage && (
+                  {detail.disputed?.at ? (
+                    <span className="text-[12px] font-semibold text-rose-700 max-w-[240px]">Disputed: keep the goods in the warehouse until Accounts moves the order out.</span>
+                  ) : canManage && (
                     detail.status === "CONFIRMED" ? (
                       <button
                         onClick={handleAdvance}
@@ -313,6 +315,10 @@ export function PickList() {
                             <span className="text-slate-400 font-normal">×{bl.quantity}</span>
                           </span>
                         ))
+                      )}
+                      {/* Manual 23.46: the fixed place of this power in the Rack Master. */}
+                      {item.rack_place && (item.box_locations || []).some((bl) => (bl.godown_id || "running_stock") === "running_stock") && (
+                        <span className="inline-flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-full px-3 py-1.5 text-[12px] font-bold text-blue-800"><MapPin size={12} />Rack Master place: {item.rack_place}</span>
                       )}
                     </div>
                   </div>

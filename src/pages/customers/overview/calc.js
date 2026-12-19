@@ -1,6 +1,6 @@
 // Numbers for the customer page (manual section 10), worked out from GET /customer/:id/overview.
 // All dates are IST. Months are "YYYY-MM" keys. The financial year starts on 1 April.
-// Quantities are pieces (manual section 2 decision), never pairs.
+// Quantities: the page has turned pieces into pairs before these run (manual 2.1, Q2.1 A).
 export const DAY = 86400000;
 const IST = 330 * 60000;
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -138,11 +138,12 @@ export const repeatDue = (orders, now) => {
     const gap = Math.max(1, Math.round(gaps.reduce((s, g) => s + g, 0) / gaps.length));
     const last = list[list.length - 1].at;
     const next = last + gap * DAY;
-    rows.push({ p, n: list.length, gap, pieces: Math.round(list.reduce((s, o) => s + o.q, 0) / list.length), last, next, dueIn: Math.round((dayStart(next) - dayStart(now)) / DAY) });
+    rows.push({ p, n: list.length, gap, pieces: Math.round((list.reduce((s, o) => s + o.q, 0) / list.length) * 2) / 2, last, next, dueIn: Math.round((dayStart(next) - dayStart(now)) / DAY) });
   });
   return rows.sort((a, b) => a.next - b.next);
 };
 
 // Rate per piece bands for "Rate wise" (the simulator's per-pair bands, halved).
-export const RATE_BANDS = [[0, 50, "Up to ₹50"], [50, 100, "₹50–100"], [100, 200, "₹100–200"], [200, 400, "₹200–400"], [400, Infinity, "Above ₹400"]];
+// Rate per pair, before GST (simulator N30_RB).
+export const RATE_BANDS = [[0, 50, "₹0–50"], [50, 100, "₹50–100"], [100, 150, "₹100–150"], [150, 200, "₹150–200"], [200, 250, "₹200–250"], [250, 300, "₹250–300"], [300, 350, "₹300–350"], [350, 400, "₹350–400"], [400, 500, "₹400–500"], [500, 600, "₹500–600"], [600, 700, "₹600–700"], [700, Infinity, "Above ₹700"]];
 export const rateBand = (r) => (RATE_BANDS.find((b) => r >= b[0] && r < b[1]) || RATE_BANDS[0])[2];

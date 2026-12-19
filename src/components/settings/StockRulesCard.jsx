@@ -7,7 +7,7 @@ import { settingsService } from "@/services/settingsService";
 // Settings › Stock grades and the refill alert level (manual sections 2.2 and 35).
 // - Stock grades: Vishal's own grouping of products, in order. Each product has one grade and each
 //   shop may order only its allowed grades. A shop on Short status gets only the FIRST grade.
-// - Refill alert at: a running-stock power at or below this many pieces shows as low.
+// - Refill alert at: a running-stock power at or below this many pairs shows as low.
 export function StockRulesCard() {
   const { confirm, confirmDialog } = useConfirm();
   const [grades, setGrades] = useState([]);
@@ -149,9 +149,9 @@ export function StockRulesCard() {
           </div>
 
           <div className="pt-4 border-t border-slate-100">
-            <label className="block text-[12px] font-semibold text-slate-700 mb-1">Refill alert at (pieces)</label>
+            <label className="block text-[12px] font-semibold text-slate-700 mb-1">Refill alert at (pairs)</label>
             <input type="number" min="0" step="1" value={alertAt} onChange={(e) => setAlertAt(e.target.value)} className={`${inputCls} w-32 font-semibold`} />
-            <p className="text-[11px] text-slate-500 mt-1">A running-stock power at or below this many pieces shows as low and is listed for refilling. Shops never see it. N/A powers never alert.</p>
+            <p className="text-[11px] text-slate-500 mt-1">A running-stock power at or below this many pairs shows as low and is listed for refilling. Shops never see it. N/A powers never alert.</p>
           </div>
 
           <button type="button" onClick={save} disabled={saving} className="vw-btn-primary h-10 w-full disabled:opacity-50 flex items-center justify-center gap-2">

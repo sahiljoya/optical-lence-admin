@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { X, Headphones } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
-import { visibleNav, activeNav } from "./navConfig";
+import { visibleNav, activeNav, menuLink } from "./navConfig";
 
 const count = (n) => (n ? <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-bold grid place-items-center leading-none shrink-0">{n > 99 ? "99+" : n}</span> : null);
 
@@ -39,7 +39,7 @@ export function AllModules({ onClose, counts = {}, mode, onMode, accessVersion =
             const Icon = top.icon;
             return (
               <div key={top.key} className="rounded-xl border border-slate-100 p-2">
-                <Link to={top.to} onClick={onClose} className={linkCls(top.key)}>
+                <Link {...menuLink(top)} onClick={onClose} className={linkCls(top.key)}>
                   <Icon size={18} className="shrink-0 text-[var(--primary)]" />
                   <span className="truncate">{top.label}</span>
                   {count(counts[top.badge])}
@@ -47,7 +47,7 @@ export function AllModules({ onClose, counts = {}, mode, onMode, accessVersion =
                 {top.children.map((child) => {
                   const CIcon = child.icon;
                   return (
-                    <Link key={child.key} to={child.to} onClick={onClose} className={linkCls(child.key, true)}>
+                    <Link key={child.key} {...menuLink(child)} onClick={onClose} className={linkCls(child.key, true)}>
                       <CIcon size={14} className="shrink-0 text-slate-400" />
                       <span className="truncate">{child.label}</span>
                       {count(counts[child.badge])}

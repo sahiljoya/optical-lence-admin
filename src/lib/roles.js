@@ -59,5 +59,20 @@ export const canOpenSalesIntel = () => {
   return false;
 };
 
+// Customer Intelligence Dashboard, the customer page (manual 4.1, 2 Dec; Appendix A): the same
+// people as Sales Intelligence. Anyone else gets the shop's details panel (section 11). The server
+// refuses the page's data to anyone else too.
+export const canOpenCustomerDashboard = canOpenSalesIntel;
+
 // Who may open the business dashboard from My work: roles that see prices, dues or reports.
 export const canOpenBusinessDashboard = () => hasPermission(["VIEW_REPORTS", "VIEW_BILLING", "VIEW_PRICES"]);
+
+// Interaction › Payment reminders (manual 4.1, release 1.25): only account managers, Accounts
+// reviewers and owners. The server also needs the right to record payments.
+export const canOpenPaymentReminders = () => {
+  const name = currentUser()?.role?.name;
+  return ["admin", "accounts", "account_manager"].includes(name) && hasPermission(["VIEW_BILLING", "APPROVE_CREDIT_LIMIT"]);
+};
+
+// Inventory Management (manual 4.1, 23): everyone who sees stock except account managers.
+export const canOpenInventory = () => hasPermission("VIEW_INVENTORY") && currentUser()?.role?.name !== "account_manager";

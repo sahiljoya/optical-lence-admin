@@ -95,7 +95,7 @@ export function AddBrandModal({ isOpen, onClose, onBrandCreated }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[70] flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md my-4 sm:my-6 overflow-hidden flex flex-col border border-slate-100 animate-in zoom-in-95 duration-200">
         
         {/* Header */}

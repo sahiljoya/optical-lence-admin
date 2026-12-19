@@ -1,18 +1,17 @@
 // Staff home "My work" (manual 6.2): Good morning with the person's name, big tiles for the work
 // waiting now, shortcuts to start something, Needs you, and the latest orders.
 // Tile numbers are the same counts as the red numbers in the menu (GET /admin/nav-counts).
-// Tiles for screens not built yet (Call shops, Collect payments, My tasks,
-// Purchase triggers, new devices) are added with their sections.
+// Tiles for screens not built yet (Purchase triggers, Running stock) are added with their sections.
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  CheckCircle2, MessageSquare, ListTodo, ListChecks, Truck, RefreshCw, Undo2, ShieldCheck, Headphones, Plus, Search, ClipboardList, Users, BarChart3, Loader2, ChevronRight,
+  CheckCircle2, MessageSquare, PhoneCall, BellRing, MonitorSmartphone, ListTodo, ListChecks, Truck, RefreshCw, Undo2, ShieldCheck, Headphones, Plus, Search, ClipboardList, Users, BarChart3, Loader2, ChevronRight,
 } from "lucide-react";
 import { dashboardService } from "@/services/dashboardService";
 import { navService } from "@/services/navService";
 import { hasPermission } from "@/lib/permissions";
 import { inr, num } from "@/lib/format";
-import { roleLabel, businessLabel, currentUser, canOpenBusinessDashboard } from "@/lib/roles";
+import { roleLabel, businessLabel, currentUser, canOpenBusinessDashboard, canOpenPaymentReminders } from "@/lib/roles";
 import { NeedsYou } from "./Dashboard";
 import { OrderBadge, CardHead, greeting, dmy, timeAgo } from "./parts";
 
@@ -20,12 +19,15 @@ const TONES = ["blue", "green", "purple", "orange", "teal", "pink"];
 
 // [count key, icon, title, what it is, link, right needed]
 const WORK = [
-  ["orders", CheckCircle2, "Accept orders", "Orders waiting for you to accept", { to: "/orders" }, "ACCEPT_ORDER"],
+  ["orders", CheckCircle2, "Confirm orders", "Orders waiting for you to confirm", { to: "/orders" }, "ACCEPT_ORDER"],
   ["pick", ListChecks, "Pick lenses", "Orders ready to pick from the racks", { to: "/pick-list" }, ["PICK_ORDERS", "MANAGE_DISPATCH"]],
   ["dispatch", Truck, "Pack and hand over", "Picked orders to box and give to the courier", { to: "/dispatch" }, "MANAGE_DISPATCH"],
   ["refill", RefreshCw, "Refill the racks", "Powers to bring up from the reserve godown", { to: "/replenishment" }, "MANAGE_INVENTORY"],
-  ["returns", Undo2, "Check returns", "Returns waiting for your step", { to: "/returns" }, "VIEW_RETURNS"],
-  ["requests", MessageSquare, "Answer shop requests", "Shops that sent their cart as a request", { to: "/shop-requests" }, "PLACE_ORDER"],
+  ["returns", Undo2, "Check returns", "Lenses that came back from shops", { to: "/returns" }, "VIEW_RETURNS"],
+  ["followups", PhoneCall, "Call shops", "Shops that have not ordered for a while", { to: "/followups" }, "VIEW_CUSTOMERS"],
+  ["reminders", BellRing, "Collect payments", "Payments due today", { to: "/payment-reminders" }, "@reminders"],
+  ["devices", MonitorSmartphone, "Approve new devices", "Shops waiting to use a new phone or computer", { to: "/devices" }, "MANAGE_CUSTOMER_DEVICES"],
+  ["requests", MessageSquare, "Answer shop requests", "Shops asking for a lens or a price", { to: "/shop-requests" }, "PLACE_ORDER"],
   ["approvals", ShieldCheck, "Approvals", "Requests you can decide", { to: "/approvals" }, ["APPROVE_CUSTOMER", "APPROVE_CREDIT_LIMIT", "APPROVE_DISCOUNT", "VIEW_PURCHASING"]],
   ["support", Headphones, "Support tickets", "Complaints from shops to answer", { to: "/support" }, "MANAGE_SUPPORT"],
   ["tasks", ListTodo, "My tasks", "Work given to you", { to: "/tasks" }, null],
@@ -65,7 +67,9 @@ export function MyWork() {
     return () => { alive = false; };
   }, []);
 
-  const work = WORK.filter((w) => !w[5] || hasPermission(w[5])).map(([key, icon, title, sub, link]) => ({ key, icon, title, sub, link, n: counts?.[key] || 0 }));
+  // "@reminders": Payment reminders are only for owners, Accounts and account managers (manual 4.1).
+  const allowedTile = (need) => !need || (need === "@reminders" ? canOpenPaymentReminders() : hasPermission(need));
+  const work = WORK.filter((w) => allowedTile(w[5])).map(([key, icon, title, sub, link]) => ({ key, icon, title, sub, link, n: counts?.[key] || 0 }));
   const todo = work.filter((w) => w.n > 0).sort((a, b) => b.n - a.n);
   const idle = work.filter((w) => w.n <= 0);
   const start = START.filter((s) => hasPermission(s[4])).map(([icon, title, sub, link]) => ({ icon, title, sub, link }));

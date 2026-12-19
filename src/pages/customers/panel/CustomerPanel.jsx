@@ -6,17 +6,19 @@
 // Older blocks of the customer page (KYC photos, staff logins, devices, special prices, request
 // histories, the cart) are passed in as `slots` and shown in their tab unchanged.
 import { useEffect, useState } from "react";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X, Eye, Loader2, Lock, Plus, ArrowRightLeft, Phone, ShieldCheck, ChevronDown, ChevronRight } from "lucide-react";
 import { customerService } from "@/services/customerService";
 import { hasPermission } from "@/lib/permissions";
-import { currentUser } from "@/lib/roles";
+import { currentUser, businessLabel } from "@/lib/roles";
 import { notify } from "@/lib/notify";
 import { inr } from "@/lib/format";
 import { priceGradeLabel } from "@/lib/terms";
 import { OrderBadge } from "@/pages/dashboard/parts";
 import { ACCOUNT_STATUS_PILL } from "../Customers";
 import { ShopReminders } from "@/pages/billing/PaymentReminders";
+import { canOpenPaymentReminders } from "@/lib/roles";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
 const IST = 330 * 60000;
@@ -97,7 +99,7 @@ function SetByVishal({ c, salespeople, onEdit, onGst, onDistributor }) {
   return (
     <Card title="Set by Vishal" note="Only staff can see or change these." tone={["Staff-entered", { background: "var(--p-packed-bg)", color: "var(--p-packed)" }]}>
       <dl>
-        <Row k="Business" v={c.entity || "—"} />
+        <Row k="Business" v={c.entity ? businessLabel(c.entity) : "—"} />
         <Row k="Customer type" v={type} action={canMark ? <ChangeBtn onClick={onDistributor} label={c.is_distributor ? "Unmark distributor" : "Mark as distributor"} /> : null} />
         <Row k="Price grade" v={<>{priceGradeLabel(c.pricing_tier)} <span className="text-[11px] font-normal text-slate-400">(never shown to the shop)</span></>} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
         <Row k="Stock grades" v={(c.allowed_stock_grades || []).join(", ") || "All grades"} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
@@ -105,7 +107,7 @@ function SetByVishal({ c, salespeople, onEdit, onGst, onDistributor }) {
         <Row k="Payment term" v={TERMS[c.payment_term] || c.payment_term || "—"} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
         <Row k="GST rate" v={`${c.negotiated_gst_rate ?? 5}%`} action={hasPermission("EDIT_CUSTOMER") && onGst ? <ChangeBtn onClick={onGst} /> : null} />
         <Row k="Salesperson" v={sp || "—"} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
-        <Row k="Preferred courier" v={c.preferred_courier || "—"} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
+        <Row k="Preferred courier" v={`${c.preferred_courier || "—"} · by ${c.courier_mode || "Surface"}`} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
         <Row k="Invoice" v="Printed and stuck on every parcel; PDF in the app" />
         <Row k="Blank cheque on file" v={c.blank_cheque ? "Yes" : "No"} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />
         {hasPermission("VIEW_PRICES") && <Row k="Monthly target" v={c.monthly_target ? inr(c.monthly_target) : "—"} action={ed ? <ChangeBtn onClick={onEdit} /> : null} />}
@@ -114,12 +116,166 @@ function SetByVishal({ c, salespeople, onEdit, onGst, onDistributor }) {
   );
 }
 
+// Reminders › Order follow-up (manual 11, simulator custOverview reminders card): every N days without
+// an order, the next date (red "call now" when due). Owners and account managers set the days (13.4).
+function OrderFollowUp({ c }) {
+  const [ctx, setCtx] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const load = () => customerService.getCallContext(c._id).then((r) => setCtx(r.data?.schedule || {})).catch(() => setCtx({}));
+  useEffect(() => { load(); }, [c._id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const can = ["admin", "account_manager"].includes(role());
+  const save = async () => {
+    const days = String(edit).trim() === "" ? null : Math.round(Number(edit));
+    if (days !== null && !(days >= 1 && days <= 365)) return notify.warning("Type days between 1 and 365, or leave it empty for Off.");
+    setSaving(true);
+    try { const r = await customerService.setFollowDays(c._id, days); notify.success(r.message || "Saved"); setEdit(null); load(); }
+    catch (e) { notify.error(e.message || "Could not save."); } finally { setSaving(false); }
+  };
+  if (!ctx) return <Loader2 size={14} className="animate-spin text-slate-400" />;
+  const due = ctx.next_at && ctx.next_at <= Date.now();
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[13px]">
+      <span className="text-slate-500 w-32">Order follow-up</span>
+      {edit === null ? (
+        <>
+          <b className="text-slate-800">{ctx.follow_days ? <>Every {ctx.follow_days} days · {due ? <span className="text-rose-600">call now</span> : ctx.next_at ? `next ${dmy(ctx.next_at)}` : "—"}</> : <span className="font-normal text-slate-400">Off</span>}</b>
+          {ctx.next_at && ctx.kind && ctx.kind !== "follow" && <span className="text-[12px] text-slate-500">· booked call: {ctx.why} {dmy(ctx.next_at)}</span>}
+          {can && <button type="button" onClick={() => setEdit(ctx.follow_days ? String(ctx.follow_days) : "")} className="ml-auto h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Order follow-up</button>}
+        </>
+      ) : (
+        <>
+          <input autoFocus inputMode="numeric" value={edit} onChange={(e) => setEdit(e.target.value.replace(/[^\d]/g, ""))} placeholder="Off" aria-label="Follow-up every (days)" className="h-8 w-20 rounded-lg border border-slate-200 px-2 text-[13px]" />
+          <span className="text-[12px] text-slate-500">days without an order (empty = Off)</span>
+          <button type="button" disabled={saving} onClick={save} className="vw-btn-primary h-8 px-3 text-[12px] rounded-lg disabled:opacity-60">Save</button>
+          <button type="button" onClick={() => setEdit(null)} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 cursor-pointer">Cancel</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------- Credit & status ----------
-function CreditStatus({ c, onRequestLimit, onStatus, limitHistory }) {
+// Payment type (manual 9.4): Cash or Credit customer; Change sets it and it flows to new bills.
+// Not set = read from the status and terms. Being a cash customer never means the money was collected.
+const payTypeOf = (c) => c.payment_type || (c.account_status === "Cash" || c.payment_term === "cash" ? "Cash" : "Credit");
+function PaymentType({ c }) {
+  const [pt, setPt] = useState({ v: payTypeOf(c), set: !!c.payment_type });
+  const [edit, setEdit] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setPt({ v: payTypeOf(c), set: !!c.payment_type }); }, [c]);
+  const can = isOwner() || hasPermission("EDIT_CUSTOMER");
+  const save = async () => {
+    setSaving(true);
+    try { await customerService.setPaymentType(c._id, edit); setPt({ v: edit, set: true }); setEdit(null); notify.success("Saved"); }
+    catch (err) { notify.error(err.message || "Could not save the payment type."); }
+    finally { setSaving(false); }
+  };
+  return (
+    <Card title="Payment type" right={can && edit === null ? <button type="button" onClick={() => setEdit(pt.v)} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Change</button> : null}>
+      {edit !== null ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={edit} onChange={(e) => setEdit(e.target.value)} aria-label="Payment type" className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-[13px]">
+            <option>Cash</option><option>Credit</option>
+          </select>
+          <button type="button" onClick={() => setEdit(null)} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Cancel</button>
+          <button type="button" onClick={save} disabled={saving} className="vw-btn-primary h-9 px-4 text-[13px] disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
+          <span className="text-[12px] text-slate-500">Flows to new orders and bills. Logged.</span>
+        </div>
+      ) : (
+        <div className="text-[13px] space-y-1">
+          <div><span className="text-slate-500">Payment type: </span><b className="text-slate-800">{pt.v}</b>{!pt.set && <span className="text-[12px] text-slate-400"> (from the account status and terms)</span>}</div>
+          <div><span className="text-slate-500">On new bills: </span>{pt.v === "Cash" ? "Each bill shows Cash Pending until the money is recorded against it" : "Credit: the bill goes to the ledger"}</div>
+        </div>
+      )}
+      <p className="text-[12px] text-slate-500 mt-2">Cash customer does not mean the money is collected: each bill keeps its own Cash Pending / Received status.</p>
+    </Card>
+  );
+}
+
+// Credit time & GST billing (manual 10.1, release 1.25): a bill is overdue only when older than the
+// shop's credit time; without one the payment term decides. Change: owners, reviewers, account
+// managers — days, GST billing % and a reason.
+function CreditTimeCard({ c }) {
+  const [info, setInfo] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { customerService.getCreditTime(c._id).then((r) => setInfo(r.data)).catch(() => setInfo(null)); }, [c._id]);
+  const can = isOwner() || hasPermission("EDIT_CUSTOMER");
+  const save = async () => {
+    const days = String(edit.days).trim() === "" ? null : Math.round(Number(edit.days));
+    if (days !== null && !(days >= 1 && days <= 365)) return notify.warning("Credit time is 1 to 365 days, or empty.");
+    const pct = Number(edit.pct);
+    if (String(edit.pct).trim() === "" || !(pct >= 0 && pct <= 100)) return notify.warning("GST billing is 0 to 100%.");
+    if (edit.reason.trim().length < 3) return notify.warning("Say why.");
+    setSaving(true);
+    try { const r = await customerService.setCreditTime(c._id, { credit_days: days, gst_billing_pct: pct, reason: edit.reason.trim() }); setInfo(r.data); setEdit(null); notify.success("Saved"); }
+    catch (e) { notify.error(e.message || "Could not save."); }
+    finally { setSaving(false); }
+  };
+  const inp = "h-9 px-3 rounded-lg border border-slate-200 text-[13px] bg-white";
+  return (
+    <Card title="Credit time & GST billing" note="A bill becomes overdue only when it is older than this shop's credit time."
+      right={can && info && !edit ? <button type="button" onClick={() => setEdit({ days: info.credit_days ?? "", pct: info.gst_billing_pct ?? 100, reason: "" })} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Change</button> : null}>
+      {!info ? <div className="text-[13px] text-slate-400"><Loader2 size={14} className="inline animate-spin mr-1" />Loading…</div> : edit ? (
+        <div className="flex flex-col gap-2">
+          <label className="text-[12px] text-slate-600">Credit time (days) <span className="text-slate-400">— empty = from the payment term</span>
+            <input inputMode="numeric" value={edit.days} onChange={(e) => setEdit({ ...edit, days: e.target.value })} className={`${inp} block w-32 mt-1`} /></label>
+          <label className="text-[12px] text-slate-600">GST billing (% of order value) <span className="text-slate-400">— 100 = a GST bill on the whole order</span>
+            <input inputMode="decimal" value={edit.pct} onChange={(e) => setEdit({ ...edit, pct: e.target.value })} className={`${inp} block w-32 mt-1`} /></label>
+          <label className="text-[12px] text-slate-600">Reason
+            <input value={edit.reason} maxLength={500} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} className={`${inp} block w-full mt-1`} placeholder="Why the change" /></label>
+          <div className="flex gap-2 justify-end">
+            <button type="button" onClick={() => setEdit(null)} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 cursor-pointer">Cancel</button>
+            <button type="button" disabled={saving} onClick={save} className="vw-btn-primary h-9 px-4 text-[13px] disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
+          </div>
+        </div>
+      ) : (
+        <dl className="text-[13px] grid grid-cols-3 gap-3">
+          <div><dt className="text-[12px] text-slate-500">Credit time</dt><dd className="font-semibold text-slate-800">{info.effective_days} days{info.from === "payment term" ? <span className="block text-[11px] font-normal text-slate-400">from the payment term</span> : null}</dd></div>
+          <div><dt className="text-[12px] text-slate-500">Overdue</dt><dd className="font-semibold" style={{ color: info.overdue > 0 ? "var(--p-overdue)" : "inherit" }}>{inr(info.overdue)}</dd></div>
+          <div><dt className="text-[12px] text-slate-500">GST billing</dt><dd className="font-semibold text-slate-800">{info.gst_billing_pct}%</dd></div>
+          {info.reason && <div className="col-span-3 text-[12px] text-slate-500">Last reason: <b className="text-slate-700">{info.reason}</b></div>}
+        </dl>
+      )}
+    </Card>
+  );
+}
+
+// Credit limit requests of this shop (manual 11): a waiting request is shown with who asked and the new
+// limit (simulator custCredit); no second request while one waits. Older requests are listed below.
+function LimitRequests({ list = [] }) {
+  if (!list.length) return null;
+  const to = (r) => (r.change_type === "DECREASE" ? Math.max(0, (r.current_limit || 0) - (r.requested_amount || 0)) : (r.current_limit || 0) + (r.requested_amount || 0));
+  const ST = { PENDING: ["Waiting", "var(--p-pending-bg)", "var(--p-pending)"], APPROVED: ["Approved", "var(--p-delivered-bg)", "var(--p-delivered)"], REJECTED: ["Declined", "var(--p-overdue-bg)", "var(--p-overdue)"] };
+  return (
+    <ul className="divide-y divide-slate-100 text-[13px] mt-2">
+      {list.slice(0, 10).map((r) => {
+        const st = ST[r.status] || ST.PENDING;
+        return (
+          <li key={r._id} className="py-2 flex flex-wrap items-center gap-2">
+            <span className="vw-pill" style={{ background: st[1], color: st[2] }}>{st[0]}</span>
+            <span className="text-slate-700">{inr(r.current_limit || 0)} → <b>{inr(to(r))}</b></span>
+            <span className="text-[12px] text-slate-500 flex-1 min-w-0 truncate">{r.reason || ""}</span>
+            <span className="text-[11px] text-slate-400">{r.requested_by?.name || "Shop"} · {dmy(r.createdAt)}{r.approved_by?.name ? ` · ${st[0].toLowerCase()} by ${r.approved_by.name}` : ""}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function CreditStatus({ c, onRequestLimit, onStatus, limitRequests = [] }) {
   const isSub = !!c.distributor_id;
   const money = hasPermission("VIEW_PRICES");
   const canStatus = isOwner() || hasPermission("APPROVE_CUSTOMER");
-  const out = Number(c.used_balance) || 0, limit = Number(c.credit_limit) || 0;
+  const out = Number(c.used_balance) || 0, limit = Number(c.credit_limit) || 0, open = Number(c.open_orders_value) || 0;
+  // Free to order = limit − billed − open orders (ledger decision B), as on the customer page.
+  const free = limit - out - open;
+  const pend = limitRequests.find((r) => r.status === "PENDING");
+  const me = String(currentUser()?._id || currentUser()?.id || "");
+  const canAsk = hasPermission(["REQUEST_CREDIT_LIMIT", "APPROVE_CREDIT_LIMIT"]) || isOwner();
+  const canReview = pend && (hasPermission("APPROVE_CREDIT_LIMIT") || isOwner()) && String(pend.requested_by?._id || pend.requested_by || "") !== me;
   const k = (label, value, sub, bad) => (
     <div className="rounded-xl border border-slate-200 p-3"><div className="text-[12px] text-slate-500">{label}</div><div className={`text-[18px] font-bold ${bad ? "text-rose-600" : "text-slate-900"}`}>{value}</div>{sub && <div className="text-[11px] text-slate-400">{sub}</div>}</div>
   );
@@ -132,12 +288,20 @@ function CreditStatus({ c, onRequestLimit, onStatus, limitHistory }) {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {k("Credit limit", inr(limit))}
             {k("Outstanding", inr(out), "billed, not yet paid", out > limit)}
-            {k("Free to order", inr(limit - out), "at the limit billing stops", limit - out < 0)}
+            {k("Free to order", inr(free), open ? `limit − outstanding − open orders (${inr(open)})` : "at the limit billing stops", free < 0)}
             {k("Cheques waiting", "—", "with Billing (section 29); counted only when cleared")}
           </div>
+          <PaymentType c={c} />
+          <CreditTimeCard c={c} />
           <Card title="Credit limit" note="Account managers ask for a change; Accounts decides after checking the account. Nobody approves their own request."
-            right={hasPermission(["REQUEST_CREDIT_LIMIT", "APPROVE_CREDIT_LIMIT"]) || isOwner() ? <button type="button" onClick={onRequestLimit} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Request a change</button> : null}>
-            {limitHistory}
+            right={canAsk && !pend ? <button type="button" onClick={onRequestLimit} className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">Request a change</button> : null}>
+            {pend && (
+              <div className="rounded-xl px-3 py-2 text-[13px]" style={{ background: "var(--p-pending-bg)", color: "var(--p-pending)" }}>
+                {pend.requested_by?.name || "The shop"} asked to change the limit to <b>{inr(pend.change_type === "DECREASE" ? Math.max(0, (pend.current_limit || 0) - (pend.requested_amount || 0)) : (pend.current_limit || 0) + (pend.requested_amount || 0))}</b> on {dmy(pend.createdAt)}. Waiting for Accounts.
+                {canReview && <Link to="/approvals" className="ml-2 font-semibold underline">Review it</Link>}
+              </div>
+            )}
+            <LimitRequests list={limitRequests} />
           </Card>
         </>
       )}
@@ -204,7 +368,10 @@ function Network({ c }) {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [moving, setMoving] = useState(null);
-  const [to, setTo] = useState("");
+  // The distributor to move to: one shop box (CustomerPicker), distributors of this business only.
+  const [toShop, setToShop] = useState(null);
+  const to = toShop ? String(toShop._id) : "";
+  const setTo = (v) => { if (!v) setToShop(null); };
   const load = () => customerService.getRetailers(c.distributor_id ? c.distributor_id._id || c.distributor_id : c._id).then((r) => setData(r.data)).catch(() => setData({ list: [], distributors: [] }));
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [c._id]);
   const move = async () => {
@@ -219,14 +386,11 @@ function Network({ c }) {
         <Link to="/customer/$id" params={{ id: String(d._id || d) }} className="text-[14px] font-semibold text-blue-600 hover:underline">{d.company_name || d.name || "Open the distributor"}</Link>
         {isOwner() && data && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <select value={to} onChange={(e) => setTo(e.target.value)} className="h-9 px-2 rounded-lg border border-slate-200 text-[13px]" aria-label="Move to distributor">
-              <option value="">Move to another distributor…</option>
-              {data.distributors.filter((x) => String(x._id) !== String(d._id || d)).map((x) => <option key={x._id} value={x._id}>{x.company_name || x.name}{x.city ? ` · ${x.city}` : ""}</option>)}
-            </select>
+            <div className="w-full sm:w-72"><CustomerPicker value={toShop} onChange={setToShop} placeholder="Move to another distributor…" params={{ kind: "dist", entity: c.entity, exclude: [String(d._id || d)] }} /></div>
             <button type="button" disabled={!to} onClick={() => { setMoving(c); }} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer">Move</button>
           </div>
         )}
-        {moving && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[13px]">Move {c.company_name || c.name} to {data.distributors.find((x) => String(x._id) === to)?.company_name}? <button type="button" onClick={move} className="ml-2 font-semibold text-blue-700 cursor-pointer">Yes, move</button> <button type="button" onClick={() => setMoving(null)} className="ml-2 text-slate-600 cursor-pointer">No, keep it</button></div>}
+        {moving && <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[13px]">Move {c.company_name || c.name} to {toShop?.company_name || toShop?.name}? <button type="button" onClick={move} className="ml-2 font-semibold text-blue-700 cursor-pointer">Yes, move</button> <button type="button" onClick={() => setMoving(null)} className="ml-2 text-slate-600 cursor-pointer">No, keep it</button></div>}
       </Card>
     );
   }
@@ -244,10 +408,7 @@ function Network({ c }) {
               <span className="vw-pill" style={ACCOUNT_STATUS_PILL[r.account_status] || ACCOUNT_STATUS_PILL.Credit}>{r.account_status || "Credit"}</span>
               {isOwner() && (moving?._id === r._id ? (
                 <span className="flex items-center gap-1.5">
-                  <select value={to} onChange={(e) => setTo(e.target.value)} className="h-8 px-2 rounded-lg border border-slate-200 text-[12px]" aria-label="Move to distributor">
-                    <option value="">Choose a distributor</option>
-                    {data.distributors.map((x) => <option key={x._id} value={x._id}>{x.company_name || x.name}</option>)}
-                  </select>
+                  <span className="w-64"><CustomerPicker value={toShop} onChange={setToShop} placeholder="Choose a distributor" params={{ kind: "dist", entity: c.entity, exclude: [String(c._id)] }} /></span>
                   <button type="button" disabled={!to} onClick={move} className="vw-btn-primary h-8 px-3 text-[12px] disabled:opacity-50">Move</button>
                   <button type="button" onClick={() => { setMoving(null); setTo(""); }} className="text-[12px] text-slate-500 cursor-pointer">Cancel</button>
                 </span>
@@ -499,7 +660,7 @@ export function CustomerPanel({ c, tab, setTab, onClose, salespeople = [], notes
           <div className="flex items-start gap-3">
             <div className="flex-1 min-w-0">
               <h2 className="text-[18px] font-bold text-slate-900 truncate">{c.company_name || c.name}</h2>
-              <p className="text-[12px] text-slate-500 truncate">{[c.customer_code, [c.city, c.state].filter(Boolean).join(", "), c.entity, isSub ? `sub-customer of ${c.distributor_id?.company_name || "a distributor"}` : c.is_distributor ? "distributor" : "direct customer", c.createdAt ? `customer since ${MON[new Date(toMs(c.createdAt) + IST).getUTCMonth()]} ${new Date(toMs(c.createdAt) + IST).getUTCFullYear()}` : ""].filter(Boolean).join(" · ")}</p>
+              <p className="text-[12px] text-slate-500 truncate">{[c.customer_code, [c.city, c.state].filter(Boolean).join(", "), c.entity && businessLabel(c.entity), isSub ? `sub-customer of ${c.distributor_id?.company_name || "a distributor"}` : c.is_distributor ? "distributor" : "direct customer", c.createdAt ? `customer since ${MON[new Date(toMs(c.createdAt) + IST).getUTCMonth()]} ${new Date(toMs(c.createdAt) + IST).getUTCFullYear()}` : ""].filter(Boolean).join(" · ")}</p>
               <div className="flex flex-wrap gap-1.5 mt-1.5">
                 <span className="vw-pill" style={ACCOUNT_STATUS_PILL[c.account_status] || ACCOUNT_STATUS_PILL.Credit}>{c.account_status || "Credit"}</span>
                 <span className="vw-pill" style={{ background: "var(--p-packed-bg)", color: "var(--p-packed)" }}>{priceGradeLabel(c.pricing_tier)}</span>
@@ -525,14 +686,16 @@ export function CustomerPanel({ c, tab, setTab, onClose, salespeople = [], notes
               </div>
               {!isSub && <ShopExclusives c={c} />}
               {slots.kyc}
-              {!isSub && hasPermission(["VIEW_BILLING", "APPROVE_CREDIT_LIMIT"]) && hasPermission("VIEW_PRICES") && (
-                <Card title="Reminders" note="The shop's payment plan and internal reminders (Billing › Payment reminders). They also show in My Calendar.">
-                  <ShopReminders shop={{ _id: c._id, name: c.company_name || c.name }} />
+              {!isSub && (
+                <Card title="Reminders" note="The shop's payment plan, internal reminders and order follow-up. They also show in My Calendar." tone={["Staff only", { background: "var(--p-packed-bg)", color: "var(--p-packed)" }]}>
+                  <OrderFollowUp c={c} />
+                  {/* Payment plans and internal reminders: account managers, Accounts reviewers and owners (4.1, 1.25). */}
+                  {canOpenPaymentReminders() && <div className="mt-3 pt-3 border-t border-slate-100"><ShopReminders shop={{ _id: c._id, name: c.company_name || c.name }} /></div>}
                 </Card>
               )}
             </>
           )}
-          {current === "credit" && <CreditStatus c={c} onRequestLimit={actions.onRequestLimit} onStatus={actions.onStatus} limitHistory={slots.limitHistory} />}
+          {current === "credit" && <CreditStatus c={c} onRequestLimit={actions.onRequestLimit} onStatus={actions.onStatus} limitRequests={slots.limitRequests} />}
           {current === "access" && (<><AccountSwitches c={c} onSaved={actions.onReload} />{slots.logins}{slots.devices}</>)}
           {current === "prices" && (
             <>

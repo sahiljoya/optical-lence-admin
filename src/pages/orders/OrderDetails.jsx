@@ -10,14 +10,14 @@ import { lensTypeLabel, priceGradeLabel } from "@/lib/terms";
 import { signedPower } from "@/lib/power";
 import "@/styles/veriwide.css";
 
-// How an order moves (manual 16): five steps; step 5 is "Handed to courier" (older DELIVERED
+// How an order moves (manual 16, 1.34): five steps; step 5 is "Dispatched" (handed to courier; older DELIVERED
 // orders show as step 5 too).
 const TIMELINE_STAGES = [
   { id: "received", label: "Received", icon: Package },
-  { id: "confirmed", label: "Confirmed", icon: CheckCircle2 },
-  { id: "picked", label: "Picked", icon: Clock },
+  { id: "confirmed", label: "Accepted", icon: CheckCircle2 },
+  { id: "picked", label: "Picking", icon: Clock },
   { id: "packed", label: "Packed", icon: Package },
-  { id: "handed", label: "Handed to courier", icon: Truck },
+  { id: "handed", label: "Dispatched", icon: Truck },
 ];
 const STAGE_INDEX = {
   PLACED: 0, RECEIVED: 0, AWAITING_STOCK: 0, AVAILABILITY_CHECKED: 0,

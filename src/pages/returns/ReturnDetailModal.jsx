@@ -4,6 +4,7 @@ import { FileText, XCircle, Loader2, Download } from "lucide-react";
 import { returnService } from "@/services/returnService";
 import { downloadFileAuth } from "@/config/apiClient";
 import { notify } from "@/lib/notify";
+import { businessLabel } from "@/lib/roles";
 import { powerText } from "./ReturnOrderPicker";
 
 // Returns › view: everything about one return, read fresh from the server: the shop, the order it
@@ -109,7 +110,7 @@ export function ReturnDetailModal({ returnId, seesMoney, onClose }) {
                   <Section title="Shop">
                     <Link to={`/customer/${shop._id}`} className="font-bold text-blue-600 hover:underline">{shop.company_name || shop.name}</Link>
                     <div className="text-slate-500 text-[12px]">{shop.name}{shop.phone ? ` · ${shop.phone}` : ""}</div>
-                    <div className="text-slate-500 text-[12px]">{[shop.city, shop.state].filter(Boolean).join(", ")}{shop.customer_code ? ` · ${shop.customer_code}` : ""} · {r.entity}</div>
+                    <div className="text-slate-500 text-[12px]">{[shop.city, shop.state].filter(Boolean).join(", ")}{shop.customer_code ? ` · ${shop.customer_code}` : ""} · {businessLabel(r.entity)}</div>
                     {seesMoney && <div className="text-[12px] mt-1">Outstanding now: <b>{inr(shop.used_balance)}</b></div>}
                   </Section>
                 </div>

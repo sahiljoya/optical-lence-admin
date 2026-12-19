@@ -11,4 +11,6 @@ export const billingService = {
   reminderReceived: (id, data) => makeRequestAuth("post", `/admin/billing/reminders/${id}/received`, data),
   reminderSend: (id, data = {}) => makeRequestAuth("post", `/admin/billing/reminders/${id}/send`, data),
   reminderStop: (id) => makeRequestAuth("post", `/admin/billing/reminders/${id}/stop`, {}),
+  // Edit plan (manual 7.10): { total, inst, every, day, start (ms), note, why }
+  reminderEdit: (id, data) => makeRequestAuth("post", `/admin/billing/reminders/${id}/edit`, data),
 };

@@ -23,6 +23,10 @@ const notifTargetPath = (n) => {
     case "CreditLimitRequest":
     case "DiscountRequest":
       return "/approvals?tab=credit";
+    case "ProductRemoval":
+      return "/approvals?tab=prm";
+    case "Product":
+      return n.entity_id ? `/products/${n.entity_id}` : "/products";
     case "SuperMasterChange":
       return "/approvals?tab=sm";
     case "Order":
@@ -299,6 +303,7 @@ export function TopBar({ onMenu, menuHidden = false, textSize = 0, onTextSize })
         >
           <Search size={17} />
         </button>
+
 
         {/* AA: text size for every page */}
         <button

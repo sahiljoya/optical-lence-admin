@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, Clock, Lock, ShieldCheck, AlertTriangle, CheckCircle, XCircle, Loader2, Search } from "lucide-react";
 import { customerService } from "@/services/customerService";
 import { notify } from "@/lib/notify";
-import { orderApi } from "@/services/orderApi";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
+import { Modal } from "@/pages/tasks/Tasks";
 import { VerifyShopModal } from "./VerifyShopModal";
 import "@/styles/veriwide.css";
 
@@ -27,12 +27,13 @@ export const ago = (ms) => {
 };
 export const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
 
-const TITLE = { shop: "New shop", credit: "Credit limit", price: "Special price", odisc: "Discount on an order", over: "Order over the credit limit", sm: "Super Master change" };
+const TITLE = { shop: "New shop", credit: "Credit limit", price: "Special price", odisc: "Discount on an order", over: "Order over the credit limit", sm: "Super Master change", prm: "Product removal" };
 const TABS = [
   ["shop", "New shops"],
   ["credit", "Credit & prices"],
   ["over", "Orders over limit"],
   ["sm", "Super Masters"],
+  ["prm", "Product removals"],
   ["done", "Decided"],
 ];
 
@@ -88,7 +89,7 @@ function DeclineModal({ item, busy, onCancel, onConfirm }) {
           <label className="block text-[11px] sm:text-xs font-bold text-slate-700 uppercase">Reason <span className="text-rose-500">*</span></label>
           <textarea
             autoFocus required rows={3} value={reason} onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. two cheques bounced this year"
+            placeholder={item.kind === "prm" ? "e.g. shops still order it" : "e.g. two cheques bounced this year"}
             className="w-full p-2.5 sm:p-3 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/15"
           />
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-2 border-t border-slate-100">
@@ -174,6 +175,14 @@ function RequestBody({ it }) {
       ]} />
     );
   }
+  if (it.kind === "prm") {
+    return (
+      <KV rows={[
+        ["Product", <><Link to={`/products/${it.product._id}`} className="font-semibold text-blue-600 hover:underline">{it.product.name}</Link>{it.product.code ? ` · ${it.product.code}` : ""}</>],
+        ["Reason", it.reason],
+      ]} />
+    );
+  }
   if (it.kind === "shop") {
     return (
       <KV rows={[
@@ -219,6 +228,69 @@ function RequestCard({ it, onApprove, onDecline, busy }) {
         <RequestBody it={it} />
       </div>
     </div>
+  );
+}
+
+// Product removals (manual 12.4): product, asked by, reason, when; Decline (reason) or Approve
+// with the owner's password.
+function RemovalTable({ list, busyId, onApprove, onDecline }) {
+  return (
+    <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left min-w-[720px] text-[12px] sm:text-[13px]" style={{ borderCollapse: "collapse" }}>
+          <thead style={{ background: "var(--soft-bg)", borderBottom: "1px solid var(--divider)" }}>
+            <tr className="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
+              <th className="py-3 px-4">Product</th><th className="py-3 px-4">Asked by</th><th className="py-3 px-4">Reason</th><th className="py-3 px-4">When</th><th className="py-3 px-4" />
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((it) => (
+              <tr key={it.id} style={{ borderBottom: "1px solid var(--divider)" }}>
+                <td className="py-3 px-4"><Link to={`/products/${it.product._id}`} className="font-semibold text-slate-900 hover:text-blue-600">{it.product.name}</Link><div className="text-[11px] text-slate-500">{it.product.code || "No item code yet"}</div></td>
+                <td className="py-3 px-4">{it.by_label}</td>
+                <td className="py-3 px-4 max-w-[280px] break-words">{it.reason}</td>
+                <td className="py-3 px-4 whitespace-nowrap">{dmyhm(it.at)}<div className="text-[11px] text-slate-500">{ago(it.at)}</div></td>
+                <td className="py-3 px-4 text-right whitespace-nowrap">
+                  {it.block ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 border border-slate-200 rounded-lg px-2.5 py-1.5"><Lock size={12} /> {it.block}</span>
+                  ) : (
+                    <>
+                      <button type="button" disabled={busyId === it.id} onClick={() => onDecline(it)} className="h-8 px-3 mr-2 text-[12px] font-semibold rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-60">Decline</button>
+                      <button type="button" disabled={busyId === it.id} onClick={() => onApprove(it)} className="vw-btn-primary h-8 px-3 text-[12px] font-semibold rounded-lg disabled:opacity-60">Approve (password)</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {list.length === 0 && <tr><td colSpan={5} className="py-12 text-center font-bold text-slate-900">No removal requests</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function RemovalPassword({ item, busy, onCancel, onConfirm }) {
+  const [password, setPassword] = useState("");
+  const send = () => {
+    if (password) {
+      onConfirm(password);
+    }
+  };
+  return (
+    <Modal
+      title={`Remove ${item.product.name}?`}
+      sub={`${item.by_label}: ${item.reason}`}
+      onClose={onCancel}
+      footer={<><button type="button" onClick={onCancel} className="h-9 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50">Cancel</button><button type="button" disabled={busy || !password} onClick={send} className="h-9 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold disabled:opacity-50">Remove product</button></>}
+    >
+      <div className="p-5">
+        <label className="block">
+          <span className="block text-[13px] font-semibold text-slate-700 mb-1">Owner&apos;s password <span className="text-rose-500">*</span></span>
+          <input autoFocus type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} className="w-full h-10 px-3 rounded-lg border border-slate-200 bg-white text-[13px] focus:outline-none focus:border-blue-500" />
+        </label>
+      </div>
+    </Modal>
   );
 }
 
@@ -287,6 +359,7 @@ export function Approvals() {
   const [busyId, setBusyId] = useState(null);
   const [declining, setDeclining] = useState(null);
   const [verify, setVerify] = useState(null);
+  const [removal, setRemoval] = useState(null);
 
   const load = useCallback(async (t = tab, text = q) => {
     setLoading(true);
@@ -309,7 +382,7 @@ export function Approvals() {
     navigate({ to: "/approvals", search: { tab: t }, replace: true });
   };
 
-  const decide = async (it, approve, reason) => {
+  const decide = async (it, approve, reason, password) => {
     setBusyId(it.id);
     try {
       let res;
@@ -317,18 +390,19 @@ export function Approvals() {
         res = await customerService.actionLimitIncrease({ requestId: it.id, action: approve ? "APPROVED" : "REJECTED", approvedAmount: approve ? it.requested_amount : null, remarks: reason || "" });
       } else if (it.kind === "price") {
         res = await customerService.actionDiscountRequest({ requestId: it.id, action: approve ? "APPROVE" : "REJECT", rejectionReason: reason || "" });
-      } else if (it.kind === "odisc") {
-        res = await orderApi.decideDiscount(it.id, approve ? "APPROVE" : "DECLINE", reason);
       } else if (it.kind === "over") {
         res = await customerService.decideOverLimit(it.id, approve ? "APPROVE" : "DECLINE", reason);
       } else if (it.kind === "sm") {
         res = await customerService.decideSuperMasterChange(it.id, approve ? "APPROVE" : "DECLINE", reason);
+      } else if (it.kind === "prm") {
+        res = await customerService.decideProductRemoval(it.id, approve ? { action: "APPROVE", password } : { action: "DECLINE", reason });
       } else if (it.kind === "shop") {
         res = await customerService.rejectCustomer({ customerId: it.id, reason });
       }
       notify.success(res?.message || (approve ? "Approved" : "Declined"));
       setDeclining(null);
       setVerify(null);
+      setRemoval(null);
       load(tab);
     } catch (err) {
       notify.error(err.message || "Could not record the decision.");
@@ -339,7 +413,7 @@ export function Approvals() {
 
   const s = data?.summary;
   const list = data?.list || [];
-  const tabs = TABS.filter(([k]) => k !== "sm" || s?.show_sm);
+  const tabs = TABS.filter(([k]) => (k !== "sm" || s?.show_sm) && (k !== "prm" || s?.show_prm));
 
   return (
     <>
@@ -351,7 +425,7 @@ export function Approvals() {
           <div className="min-w-0">
             <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">Approvals</h1>
             <p className="text-[11px] sm:text-[13px] text-slate-500 mt-0.5 sm:mt-1 max-w-2xl">
-              Requests that need a second person to say yes: new shops, credit limits and special prices, orders over the limit, and Super Master changes. You can never approve your own request.
+              Requests that need a second person to say yes: new shops, credit limits and special prices, orders over the limit, Super Master changes and product removals. You can never approve your own request.
             </p>
             <BusinessScopeNote subject="requests" />
           </div>
@@ -397,6 +471,8 @@ export function Approvals() {
         <div className="vw-card py-10 text-center text-slate-400 text-sm"><Loader2 className="inline animate-spin mr-2" size={16} />Loading…</div>
       ) : tab === "shop" ? (
         <ShopTable list={list} onOpen={setVerify} />
+      ) : tab === "prm" ? (
+        <RemovalTable list={list} busyId={busyId} onApprove={setRemoval} onDecline={setDeclining} />
       ) : (
         <div className="space-y-3">
           {list.map((it) => (
@@ -421,6 +497,9 @@ export function Approvals() {
           onDecline={() => setDeclining(verify)}
           onDone={() => { setVerify(null); load(tab); }}
         />
+      )}
+      {removal && (
+        <RemovalPassword item={removal} busy={busyId === removal.id} onCancel={() => setRemoval(null)} onConfirm={(password) => decide(removal, true, "", password)} />
       )}
       {declining && (
         <DeclineModal item={declining} busy={busyId === declining.id} onCancel={() => setDeclining(null)} onConfirm={(reason) => decide(declining, false, reason)} />

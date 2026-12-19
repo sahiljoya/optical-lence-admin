@@ -24,6 +24,8 @@ export function DispatchOrderModal({ isOpen, onClose, order, onSuccess }) {
   if (!isOpen || !order) return null;
 
   const canManageDispatch = hasPermission("MANAGE_DISPATCH");
+  // Stock bills always carry cartons × the charge in Settings (manual 17.3): nothing to choose here.
+  const isStock = order.order_type === "bulk" || /^(stock|bulk)$/i.test(order.type || "");
 
   // State
   const [couriers, setCouriers] = useState([]);
@@ -176,10 +178,12 @@ export function DispatchOrderModal({ isOpen, onClose, order, onSuccess }) {
       const payload = {
         cartons_count: boxesNum,
         shipped_weight_kg: weightNum,
-        shipping_charge_mode: shippingChargeMode,
-        cartage_charge: calculatedCharge,
-        cartage_rate_per_carton: Number(ratePerCarton) || 0,
-        customer_rate_per_kg: Number(ratePerKg) || 0,
+        ...(isStock ? {} : {
+          shipping_charge_mode: shippingChargeMode,
+          cartage_charge: calculatedCharge,
+          cartage_rate_per_carton: Number(ratePerCarton) || 0,
+          customer_rate_per_kg: Number(ratePerKg) || 0,
+        }),
         receipt_image_url: receiptImageUrl.trim()
       };
 
@@ -351,8 +355,14 @@ export function DispatchOrderModal({ isOpen, onClose, order, onSuccess }) {
             </div>
           </div>
 
-          {/* CUSTOMER BILLING MODE (Cartaz Based vs Weight Based) */}
-          <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col gap-3">
+          {isStock && (
+            <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50 text-[13px] text-blue-900">
+              <b>Carton charge: {cartonsCount} carton{Number(cartonsCount) === 1 ? "" : "s"}{hasPermission("VIEW_PRICES") ? ` × ₹${ratePerCarton} = ₹${calculatedCharge.toLocaleString("en-IN")}` : ""}</b>
+              <div className="text-[12px] mt-0.5">Added to the bill. The charge per carton comes from Settings; only an owner or the Accounts Reviewer can take it off.</div>
+            </div>
+          )}
+          {/* Parcel: charged by carton or by weight */}
+          {!isStock && <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <label className="text-[12px] font-bold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
                 <Calculator size={14} className="text-indigo-600" /> Customer Shipping Charge Mode
@@ -438,7 +448,7 @@ export function DispatchOrderModal({ isOpen, onClose, order, onSuccess }) {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Physical Courier Slip Picture Upload (MANDATORY) */}
           <div>

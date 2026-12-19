@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SearchSelect } from "@/components/common/SearchSelect";
 import { Plus, Loader2, AlertTriangle, Search } from "lucide-react";
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
@@ -35,7 +36,7 @@ const covers = (value, a, b) => {
   return v >= Math.min(a, b) && v <= Math.max(a, b);
 };
 export const productLabel = (p) =>
-  [p?.brand, p?.product_name, p?.index, p?.base, p?.coating].filter((v) => v !== null && v !== undefined && v !== "").join(" ") || "Product";
+  (p?.name_from_parts ? [p.product_name] : [p?.brand, p?.product_name, p?.index, p?.base, p?.coating]).filter((v) => v !== null && v !== undefined && v !== "").join(" ") || "Product";
 
 // Brand → (optional power filter) → product → special rate. Calls onSaved() after a save/request.
 export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSaved }) {
@@ -142,10 +143,8 @@ export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSav
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
         <div className="sm:col-span-3">
           <label className="block text-[12px] font-semibold text-slate-700 mb-1">Brand</label>
-          <select value={brand} onChange={(e) => setBrand(e.target.value)} className={inputCls}>
-            <option value="">-- Choose brand --</option>
-            {brands.map((b) => <option key={b._id} value={b.name}>{b.name} ({b.product_count})</option>)}
-          </select>
+          <SearchSelect value={brand} onChange={(v) => setBrand(v)} inputClassName={inputCls} ariaLabel="Brand"
+            options={[{ value: "", label: "— Choose brand" }, ...brands.map((b) => ({ value: b.name, label: `${b.name} (${b.product_count})` }))]} />
         </div>
         <div className="sm:col-span-3">
           <label className="block text-[12px] font-semibold text-slate-700 mb-1">Search product</label>
@@ -165,12 +164,9 @@ export function NegotiatedPriceForm({ customerId, pricingTier = "stock_a", onSav
           <label className="block text-[12px] font-semibold text-slate-700 mb-1">
             Product {brand && <span className="text-slate-400 font-normal">({loadingProducts ? "loading…" : filtered.length})</span>}
           </label>
-          <select value={productId} onChange={(e) => setProductId(e.target.value)} disabled={!brand || loadingProducts} className={`${inputCls} disabled:bg-slate-50`}>
-            <option value="">{brand ? "-- Choose product --" : "Choose a brand first"}</option>
-            {filtered.map((p) => (
-              <option key={p._id} value={p._id}>{productLabel(p)} ({p.product_code || "SKU"})</option>
-            ))}
-          </select>
+          <SearchSelect value={productId} onChange={(v) => setProductId(v)} disabled={!brand || loadingProducts} inputClassName={`${inputCls} disabled:bg-slate-50`} ariaLabel="Product"
+            placeholder={brand ? "Choose product · type to search" : "Choose a brand first"}
+            options={filtered.map((p) => ({ value: p._id, label: `${productLabel(p)} (${p.product_code || "SKU"})` }))} />
         </div>
       </div>
 

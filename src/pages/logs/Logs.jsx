@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { auditLogService } from "@/services/auditLogService";
 import { hasPermission } from "@/lib/permissions";
+import { businessLabel } from "@/lib/roles";
 import "@/styles/veriwide.css";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 
@@ -317,7 +318,7 @@ export function Logs() {
                       {/* Entity */}
                       <td className="py-3.5 px-4 align-top">
                         <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                          {log.entity || "Shared"}
+                          {businessLabel(log.entity)}
                         </span>
                       </td>
 

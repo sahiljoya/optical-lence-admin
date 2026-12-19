@@ -2,10 +2,11 @@ import { usePriceLists } from "@/hooks/usePriceLists";
 import { DateInput } from "@/components/common/DateInput";
 import { useState, useEffect } from "react";
 import { CustomerPicker } from "@/components/customers/CustomerPicker";
+import { CustomerDashboard } from "./overview/CustomerDashboard";
 import { CustomerOverview, AddPayment } from "./overview/CustomerOverview";
 import { CustomerPanel, customerSees } from "./panel/CustomerPanel";
-import { currentUser } from "@/lib/roles";
-import { useParams, Link } from "@tanstack/react-router";
+import { currentUser, canOpenCustomerDashboard } from "@/lib/roles";
+import { useParams, Link, useSearch } from "@tanstack/react-router";
 import { 
   ArrowLeft, Edit, ShieldCheck, MonitorSmartphone, 
   ShoppingCart, Package, Plus, Loader2, CreditCard,
@@ -55,6 +56,9 @@ export function CustomerDetails() {
   // Customer care never sees money (manual section 4).
   const seesMoney = hasPermission("VIEW_PRICES");
   const isAccounts = userRole === "accounts";
+  // Manual 4.1: only owners, Sales reviewers, salespeople and account managers open this page;
+  // anyone else gets the shop's details panel (opened at once, as a click in the simulator does).
+  const canDash = canOpenCustomerDashboard();
 
   const [data, setData] = useState(null);
   // The shop's business's main price lists (manual 20), for the Price grade box.
@@ -91,9 +95,13 @@ export function CustomerDetails() {
   const [notes, setNotes] = useState([]);
   const [overviewKey, setOverviewKey] = useState(0); // bump to reload the overview
   const [calling, setCalling] = useState(false); // the call window (manual 13)
+  const [callInitial, setCallInitial] = useState(null); // "callback" = New follow-up (manual 10.9)
+  const openCall = (initial = null) => { setCallInitial(initial); setCalling(true); };
   const [notesKey, setNotesKey] = useState(0); // bump to reload the case notes
   // The detail panel (manual 11): which tab is open (null = closed).
-  const [panelTab, setPanelTab] = useState(null);
+  // ?panel=ledger opens it on that tab (the Ledger button in Sales Intelligence lists, manual 6.7).
+  const openWith = useSearch({ strict: false })?.panel;
+  const [panelTab, setPanelTab] = useState(typeof openWith === "string" && openWith ? openWith : null);
   const [showPanelPayment, setShowPanelPayment] = useState(false);
   const [loadingNotes, setLoadingNotes] = useState(true);
   const [showNoteModal, setShowNoteModal] = useState(false);
@@ -121,6 +129,7 @@ export function CustomerDetails() {
     payment_grade: "Good",
     assigned_salesperson: "",
     preferred_courier: "",
+    courier_mode: "Surface",
     premises: "",
     blank_cheque: false,
     monthly_target: 0
@@ -446,6 +455,7 @@ export function CustomerDetails() {
       payment_grade: data.payment_grade || "Good",
       assigned_salesperson: data.assigned_salesperson?._id || data.assigned_salesperson || "",
       preferred_courier: data.preferred_courier || "",
+      courier_mode: data.courier_mode || "Surface",
       premises: data.premises || "",
       blank_cheque: !!data.blank_cheque,
       monthly_target: data.monthly_target || 0
@@ -778,6 +788,12 @@ export function CustomerDetails() {
     }
   };
 
+  // Not allowed on the page: open the details panel once, as soon as the shop is loaded.
+  const [panelOpenedOnce, setPanelOpenedOnce] = useState(false);
+  useEffect(() => {
+    if (!canDash && data && !panelOpenedOnce) { setPanelOpenedOnce(true); setPanelTab("overview"); }
+  }, [canDash, data, panelOpenedOnce]);
+
   if (loading || !data) {
     return (
       <div className="flex flex-col items-center justify-center h-[60vh] text-muted-foreground">
@@ -789,17 +805,38 @@ export function CustomerDetails() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Manual section 10: the customer page overview. */}
+      {/* Manual section 10: the Customer Intelligence Dashboard (six tabs); Customer Details holds
+          the detailed page (10.1–10.6). */}
+      {canDash ? (
+        <CustomerDashboard
+          c={data}
+          onReload={reloadAll}
+          onOpenPanel={setPanelTab}
+          onCall={openCall}
+          reloadKey={overviewKey}
+          details={
+            <CustomerOverview
+              id={id}
+              reloadKey={overviewKey}
+              onCall={() => openCall(null)}
+              onEdit={() => setPanelTab("overview")}
+              onPrices={() => setPanelTab("prices")}
+              onOpenPanel={setPanelTab}
+              onNotesChanged={fetchNotes}
+            />
+          }
+        />
+      ) : (<>
       <div className="text-[12px] text-slate-400 -mb-2"><Link to="/customers" className="hover:text-blue-600">Customers</Link> › {data.company_name || data.name}</div>
-      <CustomerOverview
-        id={id}
-        reloadKey={overviewKey}
-        onCall={() => setCalling(true)}
-        onEdit={() => setPanelTab("overview")}
-        onPrices={() => setPanelTab("prices")}
-        onOpenPanel={setPanelTab}
-        onNotesChanged={fetchNotes}
-      />
+        <div className="bg-white rounded-xl border border-border shadow-sm p-8 text-center">
+          <h1 className="text-lg font-bold text-slate-900">Customer Intelligence Dashboard</h1>
+          <p className="mt-3 text-[14px] font-semibold text-slate-700">Only owners, reviewers, salespeople and account managers open the Customer Intelligence Dashboard</p>
+          <p className="mt-1 text-[13px] text-slate-500">You can still open the shop’s details panel.</p>
+          <button type="button" onClick={() => setPanelTab("overview")} className="mt-5 h-10 px-4 rounded-lg bg-blue-600 text-white text-[13px] font-semibold hover:bg-blue-700">
+            Open {data.company_name || data.name} details
+          </button>
+        </div>
+      </>)}
 
       {/* Manual section 11: the detail panel, opened from the customer page. Older blocks keep
           working inside their tab. */}
@@ -818,11 +855,12 @@ export function CustomerDetails() {
             onRequestLimit: handleOpenLimitModal,
             onStatus: handleOpenStatusModal,
             onPayment: () => setShowPanelPayment(true),
-            onLogCall: () => setCalling(true),
+            onLogCall: () => openCall(null),
             notesKey,
             onReload: reloadAll,
           }}
           slots={{
+            limitRequests,
             kyc: (<>
           {/* KYC Documents & Photos Card */}
           <div className="bg-white rounded-xl border border-border shadow-sm p-4 sm:p-5">
@@ -1111,6 +1149,13 @@ export function CustomerDetails() {
                     <label className="block text-[12px] font-semibold text-slate-700 mb-1">Preferred Courier</label>
                     <input value={editForm.preferred_courier} onChange={e => setEditForm({...editForm, preferred_courier: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-slate-50/50 focus:bg-white focus:outline-none focus:border-blue-500" placeholder="e.g. DTDC, Blue Dart, Delivery" />
                   </div>
+                  <div>
+                    <label className="block text-[12px] font-semibold text-slate-700 mb-1">Courier type</label>
+                    <select value={editForm.courier_mode} onChange={e => setEditForm({...editForm, courier_mode: e.target.value})} className="w-full border border-slate-200 px-3 py-2 rounded-lg text-[13px] bg-slate-50/50 focus:bg-white focus:outline-none focus:border-blue-500">
+                      <option value="Surface">By Surface</option>
+                      <option value="Air">By Air</option>
+                    </select>
+                  </div>
                   <div className="sm:col-span-2">
                     <label className="block text-[12px] font-semibold text-slate-700 mb-1">Stock grades the shop may order</label>
                     <AllowedGradesPicker value={editForm.allowed_stock_grades} onChange={(list) => setEditForm({ ...editForm, allowed_stock_grades: list })} />
@@ -1344,6 +1389,7 @@ export function CustomerDetails() {
       {calling && (
         <CallWindow
           customerId={id}
+          initial={callInitial}
           onClose={() => setCalling(false)}
           onSaved={() => { setOverviewKey((k) => k + 1); setNotesKey((k) => k + 1); fetchNotes(); }}
         />

@@ -111,8 +111,10 @@ export function Dashboard({ initialPeriod = "month" }) {
 
   const tile = (k) => data.tiles[types[k] || "all"];
   const disp = data.dispatch[types.dispatch || "all"];
-  const lensTotal = data.lens.reduce((s, l) => s + (money ? l.value : l.pieces), 0);
-  const topLens = data.lens.slice().sort((a, b) => (money ? b.value - a.value : b.pieces - a.pieces))[0];
+  // Quantities show in pairs (manual 2.1; the server counts pieces): 2 pieces = 1 pair.
+  const pairsOf = (pieces) => (Number(pieces) || 0) / 2;
+  const lensTotal = data.lens.reduce((s, l) => s + (money ? l.value : pairsOf(l.pieces)), 0);
+  const topLens = data.lens.slice().sort((a, b) => (money ? b.value - a.value : pairsOf(b.pieces) - pairsOf(a.pieces)))[0];
   const online = data.header.shopsOnline;
 
   const tiles = [
@@ -134,8 +136,8 @@ export function Dashboard({ initialPeriod = "month" }) {
       sub={types.dispatch === "parcel" ? "must go out the same day" : types.dispatch === "bulk" ? "can go in 1 to 2 days" : disp.late ? "past their time" : "waiting to go out"}
       {...detail("dispatch")} type={types.dispatch} onType={setType("dispatch")} />,
     <Tile key="lens" tone="teal" icon={Star} label="Top lens type" value={topLens ? topLens.type : "—"}
-      delta={<span className="text-[12px] font-semibold text-slate-500">{topLens && lensTotal ? Math.round(((money ? topLens.value : topLens.pieces) / lensTotal) * 100) : 0}%</span>}
-      sub={money ? "of sales" : "of pieces"} spark={data.tiles.all.spark.n} to={money ? "/reports" : undefined} />,
+      delta={<span className="text-[12px] font-semibold text-slate-500">{topLens && lensTotal ? Math.round(((money ? topLens.value : pairsOf(topLens.pieces)) / lensTotal) * 100) : 0}%</span>}
+      sub={money ? "of sales" : "of pairs"} spark={data.tiles.all.spark.n} to={money ? "/reports" : undefined} />,
     dues && money && (
       <Tile key="outstanding" tone="pink" icon={Wallet} label="Outstanding" value={inrShort(dues.outstanding)}
         delta={<span className="text-[12px] font-semibold" style={{ color: dues.overdue60 ? "var(--down)" : "var(--up)" }}>{inrShort(dues.overdue60)}</span>}
@@ -147,7 +149,7 @@ export function Dashboard({ initialPeriod = "month" }) {
   const fmtTrend = metric === "value" && money ? (v) => inr(v) : (v) => `${num(Math.round(v))} orders`;
   const shortTrend = metric === "value" && money ? (v) => inrShort(v) : (v) => num(Math.round(v));
   const months13 = (data.months || []).slice(-13).map((m) => ({ label: m.current ? `${m.short}*` : m.short, value: m.orders, dim: m.current }));
-  const lensParts = data.lens.map((l) => ({ name: l.type, value: money ? l.value : l.pieces })).filter((p) => p.value > 0);
+  const lensParts = data.lens.map((l) => ({ name: l.type, value: money ? l.value : pairsOf(l.pieces) })).filter((p) => p.value > 0);
   const pipeMax = Math.max(1, ...data.pipeline.map((p) => p.n));
   const nowMonth = (data.months || []).slice(-1)[0];
 
@@ -257,8 +259,8 @@ export function Dashboard({ initialPeriod = "month" }) {
           <TrendChart data={trendData} fmt={fmtTrend} short={shortTrend} />
         </div>
         <div className="vw-card p-4">
-          <CardHead icon={Package} tone="purple" title={money ? "Sales by lens type" : "Pieces by lens type"} note={P.label} />
-          <Donut parts={lensParts} center={money ? inrShort(data.tiles.all.cur.value) : num(data.tiles.all.cur.pieces)} sub={money ? "Total sales" : "Pieces"} />
+          <CardHead icon={Package} tone="purple" title={money ? "Sales by lens type" : "Pairs by lens type"} note={P.label} />
+          <Donut parts={lensParts} center={money ? inrShort(data.tiles.all.cur.value) : num(pairsOf(data.tiles.all.cur.pieces))} sub={money ? "Total sales" : "Pairs"} />
         </div>
         <Link to="/orders" className="vw-card p-4 md:col-span-2 xl:col-span-1 hover:shadow-md transition-shadow">
           <CardHead icon={BarChart3} tone="green" title="Monthly order count" note="Last 13 months" />

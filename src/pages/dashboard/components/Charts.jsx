@@ -1,6 +1,6 @@
 // Charts of the home page and its detail pages (manual section 6), in the admin's own colours.
 import { useEffect, useRef, useState } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const KEYS = ["c-line", "c-bar-a", "c-bar-b", "c-grid", "c-d1", "c-d2", "c-d3", "c-d4", "c-d5", "muted", "card"];
 
@@ -58,9 +58,12 @@ export function TrendChart({ data, fmt, short = fmt, height = 220, labelEvery = 
 }
 
 // Bar chart. data: [{ label, value, dim? }]; a dim bar (this month so far) is lighter.
-export function BarsChart({ data, fmt, short = fmt, height = 220, showValues = true }) {
+// strong: the side amounts, month names and column values dark and bold (manual 6.8).
+// splitBefore: the label a dashed line stands in front of (forecast months start there).
+const STRONG = "#0f172a";
+export function BarsChart({ data, fmt, short = fmt, height = 220, showValues = true, strong = false, splitBefore = null }) {
   const [ref, t] = useTokens();
-  const tick = { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
+  const tick = strong ? { fontSize: 11, fill: STRONG, fontWeight: 700 } : { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
   return (
     <div ref={ref} style={{ height }} className="w-full">
       {t && (
@@ -80,8 +83,9 @@ export function BarsChart({ data, fmt, short = fmt, height = 220, showValues = t
               {data.map((d, i) => (
                 <Cell key={i} fill="url(#vwBars)" opacity={d.dim ? 0.5 : 1} />
               ))}
-              {showValues && <LabelList dataKey="value" position="top" formatter={(v) => short(Number(v))} style={{ fontSize: 9, fill: t.muted }} />}
+              {showValues && <LabelList dataKey="value" position="top" formatter={(v) => short(Number(v))} style={strong ? { fontSize: 10, fill: STRONG, fontWeight: 700 } : { fontSize: 9, fill: t.muted }} />}
             </Bar>
+            {splitBefore && <ReferenceLine x={splitBefore} position="start" stroke={t.muted} strokeDasharray="5 4" />}
           </BarChart>
         </ResponsiveContainer>
       )}
@@ -166,7 +170,7 @@ export function ComboChart({ data, fmt, short = fmt, height = 240, barName = "Th
             <YAxis tick={tick} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => short(v)} allowDecimals={false} />
             <Tooltip cursor={{ fill: t["c-grid"], opacity: 0.4 }} formatter={(v, n) => [fmt(v), n]} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
             <Legend wrapperStyle={{ fontSize: 11 }} iconSize={10} />
-            <Bar name={barName} dataKey="value" radius={[5, 5, 0, 0]} maxBarSize={28}>
+            <Bar name={barName} dataKey="value" fill={t["c-bar-a"]} radius={[5, 5, 0, 0]} maxBarSize={28}>
               {data.map((d, i) => <Cell key={i} fill={t["c-bar-a"]} opacity={d.dim ? 0.5 : 1} />)}
             </Bar>
             <Line name={lineName} type="monotone" dataKey="before" stroke={t["c-d3"] || t.muted} strokeWidth={2} dot={{ r: 2.5 }} />
@@ -180,9 +184,9 @@ export function ComboChart({ data, fmt, short = fmt, height = 240, barName = "Th
 // Standing bars side by side (manual 6.6 Payment and sale trend, 6.3 Average order value and Year-wise
 // sales trend). data: [{ label, <key>: value }]; series: [{ key, name, tone }] where tone is a
 // chart colour token (c-d1 … c-d5, c-bar-a, c-line). valueLabel(v) prints a value on each bar.
-export function GroupBars({ data, series, fmt, short = fmt, height = 240, valueLabel }) {
+export function GroupBars({ data, series, fmt, short = fmt, height = 240, valueLabel, strong = false }) {
   const [ref, t] = useTokens();
-  const tick = { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
+  const tick = strong ? { fontSize: 11, fill: STRONG, fontWeight: 700 } : { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
   return (
     <div ref={ref} style={{ height }} className="w-full">
       {t && (
@@ -209,10 +213,33 @@ export function GroupBars({ data, series, fmt, short = fmt, height = 240, valueL
             <Legend iconType="square" iconSize={9} wrapperStyle={{ fontSize: 11 }} />
             {series.map((s) => (
               <Bar key={s.key} dataKey={s.key} name={s.name} fill={(t[s.tone] || s.tone || t["c-bar-a"])} radius={[4, 4, 0, 0]} maxBarSize={22}>
-                {valueLabel && <LabelList dataKey={s.key} position="top" formatter={(v) => (Number(v) ? valueLabel(Number(v)) : "")} style={{ fontSize: 8, fill: t.muted }} />}
+                {valueLabel && <LabelList dataKey={s.key} position="top" formatter={(v) => (Number(v) ? valueLabel(Number(v)) : "")} style={strong ? { fontSize: 9, fill: STRONG, fontWeight: 700 } : { fontSize: 8, fill: t.muted }} />}
               </Bar>
             ))}
           </BarChart>
+        </ResponsiveContainer>
+      )}
+    </div>
+  );
+}
+
+// Two or more lines over the same months (manual 21.3: orders placed vs sales, master trend).
+// data: [{ label, <key>: value | null }]; series: [{ key, name, tone, dash }].
+export function LinesChart({ data, series, fmt, short = fmt, height = 220 }) {
+  const [ref, t] = useTokens();
+  const tick = { fontSize: 10, fill: t?.muted ?? "#94a3b8" };
+  return (
+    <div ref={ref} style={{ height }} className="w-full">
+      {t && (
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={data} margin={{ top: 12, right: 12, left: 0, bottom: 0 }}>
+            <CartesianGrid vertical={false} strokeDasharray="4 4" stroke={t["c-grid"]} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+            <YAxis tick={tick} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => short(v)} domain={[0, "auto"]} allowDecimals={false} />
+            <Tooltip formatter={(v, n) => [fmt(v), n]} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
+            <Legend wrapperStyle={{ fontSize: 11 }} iconSize={10} />
+            {series.map((x) => <Line key={x.key} dataKey={x.key} name={x.name} stroke={t[x.tone]} strokeWidth={2.2} strokeDasharray={x.dash ? "5 4" : undefined} dot={{ r: 2.5 }} />)}
+          </LineChart>
         </ResponsiveContainer>
       )}
     </div>

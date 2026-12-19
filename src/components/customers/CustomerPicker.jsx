@@ -18,7 +18,8 @@ const label = (c) => c?.company_name || c?.name || "Shop";
 // showTerms (New Order, manual 18): each row also shows grade, free credit and status.
 const STATUS_TONE = { Credit: "bg-emerald-50 text-emerald-700 border-emerald-200", Cash: "bg-sky-50 text-sky-700 border-sky-200", Review: "bg-indigo-50 text-indigo-700 border-indigo-200", Short: "bg-amber-50 text-amber-800 border-amber-200", Hold: "bg-rose-50 text-rose-700 border-rose-200" };
 
-export function CustomerPicker({ value, onChange, params = {}, placeholder = "Search shop by name, phone, city or code", error, autoFocus = false, disabled = false, showTerms = false }) {
+// fetcher: another list to search (Tasks and Notes use one every staff login may open; no money).
+export function CustomerPicker({ value, onChange, params = {}, placeholder = "Search shop by name, phone, city or code", error, autoFocus = false, disabled = false, showTerms = false, fetcher = null }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [list, setList] = useState([]);
@@ -34,7 +35,7 @@ export function CustomerPicker({ value, onChange, params = {}, placeholder = "Se
     const id = ++reqId.current;
     setLoading(true);
     try {
-      const res = await customerService.pickShops({ ...params, search: text.trim() || undefined, page: p, limit: PAGE });
+      const res = await (fetcher || customerService.pickShops)({ ...params, search: text.trim() || undefined, page: p, limit: PAGE });
       if (id !== reqId.current) return; // an older answer arrived late
       const d = res?.data || {};
       setList((prev) => (append ? [...prev, ...(d.list || [])] : d.list || []));
@@ -113,7 +114,7 @@ export function CustomerPicker({ value, onChange, params = {}, placeholder = "Se
                       </span>
                     ) : (
                       <span className="text-slate-500">
-                        {c.company_name && c.name ? ` · ${c.name}` : ""}{c.city ? ` · ${c.city}` : ""}{c.customer_code ? ` · ${c.customer_code}` : ""}
+                        {c.city ? ` · ${c.city}` : ""}{c.used_balance !== undefined ? ` · ${inr(Math.max(0, c.used_balance || 0))} owed` : ""}{c.company_name && c.name ? ` · ${c.name}` : ""}{c.customer_code ? ` · ${c.customer_code}` : ""}
                       </span>
                     )}
                   </span>

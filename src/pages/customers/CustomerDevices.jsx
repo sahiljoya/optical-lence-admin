@@ -15,14 +15,15 @@ const th = "py-2.5 px-3 text-left text-[10px] sm:text-[11px] uppercase tracking-
 const td = "py-2.5 px-3 align-top";
 const nf = (n) => Number(n || 0).toLocaleString("en-IN");
 
-function Kpi({ label, value, sub, tone }) {
+// Manual 15.1 (release 1.14): the four top boxes are filters; the chosen one has a blue border.
+function Kpi({ label, value, sub, tone, on, onClick }) {
   const c = { good: "var(--t-green-ic)", warn: "var(--t-orange-ic)", none: "var(--t-blue-ic)" }[tone] || "var(--t-blue-ic)";
   return (
-    <div className="vw-card p-3.5 border-l-4" style={{ borderLeftColor: c }}>
-      <div className="text-[12px] text-slate-500">{label}</div>
+    <button type="button" onClick={onClick} title={`Show the ${label.toLowerCase()} list`} className={`vw-card p-3.5 border-l-4 text-left ${on ? "ring-2 ring-blue-500" : "hover:bg-slate-50"}`} style={{ borderLeftColor: c }}>
+      <div className="text-[12px] text-slate-500">{label} ›</div>
       <div className="text-[24px] font-bold" style={tone === "warn" ? { color: "var(--t-orange-ic)" } : tone === "good" ? { color: "var(--t-green-ic)" } : undefined}>{nf(value)}</div>
       <div className="text-[11px] text-slate-500">{sub}</div>
-    </div>
+    </button>
   );
 }
 
@@ -106,10 +107,28 @@ export function CustomerDevices() {
             <td className={td}>{s?.can_manage && <DeviceButtons d={d} onDone={() => load(1, false)} />}</td>
           </tr>
         ))}
-        {!list.length && <tr><td colSpan={5} className="py-10 text-center text-slate-500">{filtered ? "Nothing matches the search or filters." : tab === "waiting" ? "No device waiting. New-device attempts appear here until someone approves or refuses them." : tab === "now" ? "Nobody is active right now." : "No devices."}</td></tr>}
+        {!list.length && <tr><td colSpan={5} className="py-10 text-center text-slate-500">{filtered ? "Nothing matches the search or filters." : tab === "waiting" ? "No device waiting. New-device attempts appear here until someone approves or refuses them." : tab === "now" ? "Nobody is active right now." : tab === "signed" ? "No device is signed in." : "No devices."}</td></tr>}
       </tbody>
     </table>
   );
+
+  const loginsTable = (
+    <table className="w-full min-w-[640px] text-[12px] sm:text-[13px]">
+      <thead style={{ background: "var(--soft-bg)" }}><tr><th className={th}>Shop</th><th className={th}>Login</th><th className={`${th} text-right`}>Devices</th><th className={`${th} text-right`}>Approved</th></tr></thead>
+      <tbody>
+        {list.map((x) => (
+          <tr key={x._id} className="border-t border-slate-100">
+            <td className={td}><Link to={`/customer/${x.shop._id}`} className="font-semibold text-blue-600 hover:underline">{x.shop.name}</Link><div className="text-[11px] text-slate-500">{x.shop.city}</div></td>
+            <td className={td}>{x.login.name}<div className="text-[11px] text-slate-500">{x.login.role} · {x.login.phone}</div></td>
+            <td className={`${td} text-right`}>{nf(x.devices)}</td>
+            <td className={`${td} text-right`}>{nf(x.approved)}</td>
+          </tr>
+        ))}
+        {!list.length && <tr><td colSpan={4} className="py-10 text-center text-slate-500">{filtered ? "Nothing matches the search." : "No shop logins."}</td></tr>}
+      </tbody>
+    </table>
+  );
+  const heading = { signed: `Signed in · ${nf(data?.total || 0)} devices`, logins: `Shop logins · ${nf(data?.total || 0)}` }[tab];
 
   return (
     <>
@@ -122,10 +141,10 @@ export function CustomerDevices() {
       {!s ? <div className="py-10 text-center text-slate-400"><Loader2 className="inline animate-spin mr-2" size={16} />Loading…</div> : (
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-            <Kpi label="Active now" value={s.active_now} sub={`${nf(s.active_app)} mobile app · ${nf(s.active_web)} website`} tone="good" />
-            <Kpi label="Signed in" value={s.signed_in} sub={`${nf(s.signed_app)} mobile app · ${nf(s.signed_web)} website`} />
-            <Kpi label="New devices waiting" value={s.waiting} sub="shop has to call" tone="warn" />
-            <Kpi label="Shop logins" value={s.logins} sub={`${nf(s.approved_devices)} approved devices`} />
+            <Kpi label="Active now" value={s.active_now} sub={`${nf(s.active_app)} mobile app · ${nf(s.active_web)} website`} tone="good" on={tab === "now"} onClick={() => setTab("now")} />
+            <Kpi label="Signed in" value={s.signed_in} sub={`${nf(s.signed_app)} mobile app · ${nf(s.signed_web)} website`} on={tab === "signed"} onClick={() => setTab("signed")} />
+            <Kpi label="New devices waiting" value={s.waiting} sub="shop has to call" tone="warn" on={tab === "waiting"} onClick={() => setTab("waiting")} />
+            <Kpi label="Shop logins" value={s.logins} sub={`${nf(s.approved_devices)} approved devices`} on={tab === "logins"} onClick={() => setTab("logins")} />
           </div>
 
           <div className="vw-card p-4 mb-4">
@@ -157,7 +176,7 @@ export function CustomerDevices() {
                 {q && <button type="button" onClick={() => setQ("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-[16px] leading-none" aria-label="Clear search">×</button>}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                {[["", "App and website"], ["app", "Mobile app"], ["web", "Website"]].map(([v, l]) => <button key={v || "both"} type="button" onClick={() => setKind(v)} className={chip(kind === v)}>{l}</button>)}
+                {tab !== "logins" && [["", "App and website"], ["app", "Mobile app"], ["web", "Website"]].map(([v, l]) => <button key={v || "both"} type="button" onClick={() => setKind(v)} className={chip(kind === v)}>{l}</button>)}
                 {tab === "all" && (
                   <>
                     <select value={status} onChange={(e) => { setStatus(e.target.value); setSigned(""); }} className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-[12px]">
@@ -182,7 +201,8 @@ export function CustomerDevices() {
 
           {tab === "rules" ? <Rules s={s} onSaved={() => load(1, false, "rules")} /> : (
             <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
-              <div className="overflow-x-auto">{table}</div>
+              {heading && <div className="px-4 py-3 border-b border-slate-100 font-bold text-slate-900 text-[14px]">{heading}</div>}
+              <div className="overflow-x-auto">{tab === "logins" ? loginsTable : table}</div>
               {list.length > 0 && (
                 <div className="px-4 py-2.5 border-t border-slate-100 text-[12px] text-slate-500 flex items-center justify-between gap-3">
                   <span>Showing {nf(list.length)} of {nf(data.total)}{filtered ? " (filtered)" : ""}</span>

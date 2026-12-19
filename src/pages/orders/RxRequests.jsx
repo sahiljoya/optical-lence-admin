@@ -77,6 +77,7 @@ export function RxRequests() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const canAct = hasPermission("CONFIRM_ORDER");
+  const canOrder = hasPermission("PLACE_ORDER"); // who enters orders (manual 17.10)
 
   const load = async (page = 1, append = false) => {
     setLoading(true);
@@ -128,7 +129,7 @@ export function RxRequests() {
                 {canAct && ["open", "quoted"].includes(r.status) && (
                   <div className="flex gap-1.5 shrink-0">
                     <button className={btn} onClick={() => { setQuoting(r); setForm({ lens: r.quote?.lens || r.lens_hint || "", price_per_pair: r.quote?.price_per_pair || "", days: r.quote?.days || 7, note: r.quote?.note || "" }); }}>{r.status === "quoted" ? "Change quote" : "Quote"}</button>
-                    {r.status === "quoted" && <button className="vw-btn-primary h-8 px-3 text-[12px] font-semibold rounded-lg" onClick={() => { setOrdering(r); setProduct(null); }}>Make order</button>}
+                    {r.status === "quoted" && canOrder && <button className="vw-btn-primary h-8 px-3 text-[12px] font-semibold rounded-lg" onClick={() => { setOrdering(r); setProduct(null); }}>Make order</button>}
                     <button className="h-8 px-3 rounded-lg border border-rose-200 bg-white text-[12px] font-semibold text-rose-600 hover:bg-rose-50" onClick={() => { setClosing(r); setReason(""); }}>Close</button>
                   </div>
                 )}

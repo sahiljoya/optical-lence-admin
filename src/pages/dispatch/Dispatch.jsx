@@ -425,6 +425,7 @@ export function Dispatch() {
                               Urgent
                             </span>
                           )}
+                          {order.disputed?.at && <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-rose-600 text-white" title="Held in the warehouse until Accounts moves it out">Disputed</span>}
                         </div>
                         <div className="text-[12px] text-slate-500 mt-0.5">
                           {itemsCount} Line Items • {order.order_type || "Parcel"}
@@ -486,9 +487,9 @@ export function Dispatch() {
                         {isReady && (
                           <button
                             onClick={() => handleDispatchClick(order)}
-                            disabled={!canManageDispatch}
+                            disabled={!canManageDispatch || !!order.disputed?.at}
                             className="mx-auto flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white transition-colors rounded-lg font-bold text-[12px] border border-blue-200 disabled:opacity-50"
-                            title={!canManageDispatch ? "Requires MANAGE_DISPATCH permission" : "Dispatch Order"}
+                            title={order.disputed?.at ? "Disputed: the goods stay in the warehouse until Accounts moves the order out" : !canManageDispatch ? "Requires MANAGE_DISPATCH permission" : "Dispatch Order"}
                           >
                             {!canManageDispatch ? <Lock size={12} /> : <Send size={13} />} Dispatch
                           </button>

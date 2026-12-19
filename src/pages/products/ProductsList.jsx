@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { ChevronRight, Download, Loader2, Plus, Search } from "lucide-react";
+import { SearchSelect } from "@/components/common/SearchSelect";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { CheckCircle2, ChevronRight, Download, Info, Loader2, Lock, Plus, Search } from "lucide-react";
 import { productApi, brandApi } from "@/services/productApi";
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
 import { lensTypeLabel } from "@/lib/terms";
 import { ShowMore, useShowMore } from "@/components/common/ShowMore";
+import { NewProduct } from "./NewProduct";
 import "@/styles/veriwide.css";
 
 // Products (manual 21.1, decisions 30 Nov 2026): every lens Vishal sells. One row per product
 // (its permanent item code IT…), with its ranges (Range IDs RG…), pairs free and how many powers
 // are ok, low, sold out and N/A over all its ranges. Brand cards show how many lens series each has.
 // Click a row: the product page on its first range. Stock itself is under Inventory.
+// The Removed tab (simulator) shows the products taken off, with who removed them and why.
 const TYPES = [["", "All"], ["SV", "Single vision"], ["KT", "KT"], ["PROG", "Progressive"], ["RX", "RX"]];
-const STATUS_TONE = { Stable: "text-slate-700", Growing: "text-emerald-700", Risky: "text-amber-700", Stopped: "text-rose-600" };
+const PROD_WHO = "Owners, the purchase reviewer and the sales reviewer create and edit product details (Create product details · Edit product details).";
+const dmy = (d) => (d ? new Date(d).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }) : "");
+const STATUS_TONE = { New: "text-blue-700", Stable: "text-slate-700", Growing: "text-emerald-700", Risky: "text-amber-700", Stopped: "text-rose-600" };
 const RETURN_LABEL = { "Can Take": "Can take", "Do Not Take": "Do not take", Review: "Review" };
 const pill = (cls, txt) => <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap ${cls}`}>{txt}</span>;
 
@@ -21,12 +26,13 @@ export function ProductsList() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) || {};
   const brand = search.brand || "";
-  const [type, setType] = useState("");
+  const type = search.ty || "";
   const [q, setQ] = useState("");
   const [data, setData] = useState(null);
   const [brands, setBrands] = useState(null);
   const [images, setImages] = useState({});
   const [loading, setLoading] = useState(true);
+  const [adding, setAdding] = useState(!!search.new);
   const pager = useShowMore([brand, type, q]);
   const canAdd = hasPermission("MANAGE_PRODUCTS");
   const canExport = hasPermission(["VIEW_PRODUCTS", "VIEW_INVENTORY"]);
@@ -37,12 +43,20 @@ export function ProductsList() {
   }, []);
   useEffect(() => {
     setLoading(true);
-    const t = setTimeout(() => productApi.listProducts({ brand: brand || undefined, type: type || undefined, q: q.trim() || undefined, limit: pager.limit })
+    const t = setTimeout(() => productApi.listProducts({ brand: brand || undefined, type: type && type !== "off" ? type : undefined, show: type === "off" ? "removed" : undefined, q: q.trim() || undefined, limit: pager.limit })
       .then((r) => setData(r.data)).catch((e) => notify.error(e.message || "Could not load products."))
       .finally(() => { setLoading(false); pager.done(); }), q ? 300 : 0);
     return () => clearTimeout(t);
   }, [brand, type, q, pager.limit]); // eslint-disable-line react-hooks/exhaustive-deps
-  const setBrand = (b) => navigate({ to: "/products", search: b ? { brand: b } : {} });
+  useEffect(() => { if (search.new) { setAdding(true); } }, [search.new]);
+  // Closing the window also takes ?new=1 out of the address.
+  const closeNew = () => { setAdding(false); if (search.new) { navigate({ to: "/products", search: {}, replace: true }); } };
+  const go = (b, t) => navigate({ to: "/products", search: { ...(b ? { brand: b } : {}), ...(t ? { ty: t } : {}) } });
+  const setBrand = (b) => go(b, type);
+  const setType = (t) => go(brand, t);
+  // "Removed" shows only when a product was removed (simulator).
+  const tabs = data?.counts?.removed > 0 || type === "off" ? [...TYPES, ["off", "Removed"]] : TYPES;
+  const lowAt = data?.low_at_pairs ?? 5;
   const rows = data?.list || [];
   const brandList = useMemo(() => brands?.list || [], [brands]);
 
@@ -54,9 +68,14 @@ export function ProductsList() {
           <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-2xl">{brands ? `${brands.all} products` : "…"}{data ? ` · ${data.ranges} price lines (Range IDs) shown` : ""}. The list is Vishal’s: add or remove products as the range changes. Stock is under Inventory.</p>
         </div>
         <div className="flex gap-2 shrink-0">
-          {canAdd && <Link to="/products/new" className="vw-btn-primary h-10 px-4 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5"><Plus size={15} />Add product</Link>}
-          {canExport && <button type="button" onClick={() => productApi.exportStock({ brand, type }).catch((e) => notify.error(e.message))} className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"><Download size={15} />Export stock</button>}
+          {canAdd && <button type="button" onClick={() => setAdding(true)} className="vw-btn-primary h-10 px-4 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5"><Plus size={15} />Create product details</button>}
+          {canExport && <button type="button" onClick={() => productApi.exportStock({ brand, type: type === "off" ? "" : type }).catch((e) => notify.error(e.message))} className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"><Download size={15} />Export stock</button>}
         </div>
+      </div>
+
+      <div className="rounded-xl px-4 py-2.5 mb-4 text-[13px] flex items-start gap-2" style={canAdd ? { background: "var(--p-delivered-bg)", color: "var(--p-delivered)" } : { background: "var(--soft-bg)", color: "#475569" }}>
+        {canAdd ? <CheckCircle2 size={16} className="shrink-0 mt-0.5" /> : <Lock size={16} className="shrink-0 mt-0.5" />}
+        <span>{canAdd ? <b>You can create and edit product details. </b> : <b>View only. </b>}{PROD_WHO}</span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
@@ -76,19 +95,27 @@ export function ProductsList() {
         })}
       </div>
 
+      <details className="vw-card mb-4 px-4 py-3 text-[13px] text-slate-600">
+        <summary className="cursor-pointer font-semibold text-slate-700 inline-flex items-center gap-1.5"><Info size={15} /> How stock is kept</summary>
+        <ul className="list-disc pl-5 mt-2 space-y-1">
+          <li>Stock is held <b>per power</b> of each range, in three places: <b>running</b> stock on floors 1–3 (picked from), <b>Godown 1</b> on the 4th floor and <b>Godown 2</b> on the ground floor (reserve).</li>
+          <li><b>N/A</b> means Vishal does not keep that power at all; <b>sold out</b> means it is kept but none is left. The app shows them differently.</li>
+          <li>Available = running + godowns − reserved for confirmed orders. Low stock is {lowAt} pairs or fewer (Settings).</li>
+          <li>Stock changes only through a movement with a reason: picking, refill, receiving a shipment, a return, a count, or a correction. Each movement is in the movement log.</li>
+        </ul>
+      </details>
+
       <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
         <div className="p-3 flex flex-col md:flex-row md:items-center gap-2 border-b border-slate-100">
           <div className="flex gap-1.5 overflow-x-auto">
-            {TYPES.map(([k, l]) => (
+            {tabs.map(([k, l]) => (
               <button key={k || "all"} type="button" onClick={() => setType(k)} className={`h-9 px-3.5 rounded-full text-[13px] font-semibold border whitespace-nowrap ${type === k ? "bg-blue-600 text-white border-blue-600" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}>
-                {l}{data?.counts ? <span className={`ml-1.5 ${type === k ? "text-blue-100" : "text-slate-400"}`}>{data.counts[k || "all"]}</span> : null}
+                {l}{data?.counts ? <span className={`ml-1.5 ${type === k ? "text-blue-100" : "text-slate-400"}`}>{data.counts[k === "off" ? "removed" : k || "all"]}</span> : null}
               </button>
             ))}
           </div>
-          <select value={brand} onChange={(e) => setBrand(e.target.value)} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px]">
-            <option value="">All brands</option>
-            {brandList.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
-          </select>
+          <span className="w-52"><SearchSelect value={brand} onChange={(v) => setBrand(v)} ariaLabel="Brand"
+            options={[{ value: "", label: "All brands" }, ...brandList.map((b) => ({ value: b.name, label: b.name }))]} /></span>
           <span className="flex-1" />
           <div className="relative md:w-72"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Lens, item code or range" className="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500" /></div>
         </div>
@@ -124,7 +151,7 @@ export function ProductsList() {
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-[12px] whitespace-nowrap"><div className={`font-semibold ${STATUS_TONE[r.status] || ""}`}>{r.status}</div><div className="text-slate-500">Return: {RETURN_LABEL[r.return_rule] || r.return_rule}</div></td>
+                  <td className="px-3 py-3 text-[12px] whitespace-nowrap"><div className={`font-semibold ${STATUS_TONE[r.status] || ""}`}>{r.status}</div>{r.purchase_details_missing && <div>{pill("bg-amber-50 text-amber-700", "Purchase details missing")}</div>}<div className="text-slate-500">Return: {RETURN_LABEL[r.return_rule] || r.return_rule}</div>{!r.is_active && <div className="text-rose-600 whitespace-normal max-w-[200px]">Removed{r.removed?.at ? ` ${dmy(r.removed.at)}` : ""}{r.removed?.by_name ? ` by ${r.removed.by_name}` : ""}{r.removed?.reason ? `: ${r.removed.reason}` : ""}</div>}</td>
                   <td className="px-2 py-3 text-slate-400"><ChevronRight size={16} /></td>
                 </tr>
               ))}
@@ -135,6 +162,7 @@ export function ProductsList() {
         </div>
         {data && <ShowMore shown={rows.length} total={data.total || 0} loading={pager.growing} onMore={pager.more} onAll={() => pager.all(data.total)} noun="products" />}
       </div>
+      {adding && canAdd && <NewProduct onClose={closeNew} />}
     </>
   );
 }

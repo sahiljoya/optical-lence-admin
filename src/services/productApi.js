@@ -20,10 +20,16 @@ export const productApi = {
   powerDetail: (id, power) => makeRequestAuth("get", `/admin/products/${id}/power`, power),
   correctStock: (id, data) => makeRequestAuth("post", `/admin/products/${id}/correct-stock`, data),
   setPowerNA: (id, data) => makeRequestAuth("post", `/admin/products/${id}/na`, data),
-  naPerson: () => makeRequestAuth("get", "/admin/products/na-person"),
-  setNaPerson: (userId) => makeRequestAuth("post", "/admin/products/na-person", { userId }),
+  // Remove product (manual 21.4): an owner with the password, or a request from the purchase reviewer
+  productRemoval: (id) => makeRequestAuth("get", `/admin/products/${id}/removal`),
+  removeProduct: (id, data) => makeRequestAuth("post", `/admin/products/${id}/remove`, data),
+  requestRemoval: (id, reason) => makeRequestAuth("post", `/admin/products/${id}/removal-request`, { reason }),
   exportStock: (params = {}) => downloadFileAuth(`/admin/products/export-stock?${new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString()}`, "stock.xlsx"),
   createProduct: (data) => makeRequestAuth("post", "/admin/product/create", data),
+  // New product and Edit product details (manual 21.2 / 21.5)
+  productFormOptions: () => makeRequestAuth("get", "/admin/products/form-options"),
+  productEditData: (id) => makeRequestAuth("get", `/admin/products/${id}/edit-data`),
+  changePowerRange: (id, powerRangeId) => makeRequestAuth("post", `/admin/products/${id}/power-range`, { power_range_id: powerRangeId }),
   updateProduct: (id, data) => makeRequestAuth("put", `/admin/product/update/${id}`, data),
   updateMatrix: (data) => makeRequestAuth("post", "/admin/product/matrix", data),
   generateMatrix: (data) => makeRequestAuth("post", "/admin/product/matrix/generate", data),

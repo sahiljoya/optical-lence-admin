@@ -19,26 +19,30 @@ import { hasPermission } from "@/lib/permissions";
 import { notify } from "@/lib/notify";
 import { lensTypeLabel } from "@/lib/terms";
 import { signedPower } from "@/lib/power";
-import { CancelOrderModal, DiscountModal } from "@/components/orders/OrderModals";
+import { CancelOrderModal } from "@/components/orders/OrderModals";
+import { ChangePriceModal, PriceConfirmationCard, SpecialStar } from "@/components/orders/PriceConfirmation";
+import { CartonCard, DisputedNote, DisputeModal, ProgressiveCard } from "@/components/orders/OrderExtras";
 import { RxLabControl } from "./OrderDetails";
+import { printOrder } from "./printOrder";
 import "@/styles/veriwide.css";
 
 // The order (manual 17.1): the five steps, who placed it, how and when; why staff must look and
 // until when the shop can change it; the lines with Stock now (Pick from once confirmed); the
 // customer and its credit; delivery; history; activity log; and Confirm / Approve over-limit /
-// Cancel / Give a discount / Invoice. Opens as a drawer over the Orders list (simulator design,
+// Cancel / Change a price / Invoice; a Stock order has its Price confirmation card (17.6). Opens as a drawer over the Orders list (simulator design,
 // decision 30 Nov 2026) and as its own page at /orders/:id (links from notifications and search).
-const STEPS = ["Received", "Confirmed", "Picked", "Packed", "Delivered (handed to courier)"];
+// Manual 16 (1.34): Received (Waiting for Sales) → Accepted → Picking → Packed → Dispatched.
+const STEPS = ["Received", "Accepted", "Picking", "Packed", "Dispatched (handed to courier)"];
 const STATUS_PILL = {
-  PLACED: ["Waiting for staff", "bg-amber-50 text-amber-800 border-amber-200"],
-  RECEIVED: ["Waiting for staff", "bg-amber-50 text-amber-800 border-amber-200"],
-  AWAITING_STOCK: ["Waiting for staff", "bg-amber-50 text-amber-800 border-amber-200"],
-  AVAILABILITY_CHECKED: ["Waiting for staff", "bg-amber-50 text-amber-800 border-amber-200"],
-  CONFIRMED: ["Confirmed", "bg-blue-50 text-blue-700 border-blue-200"],
-  PICKING: ["Picked", "bg-blue-50 text-blue-700 border-blue-200"],
+  PLACED: ["Waiting for Sales", "bg-amber-50 text-amber-800 border-amber-200"],
+  RECEIVED: ["Waiting for Sales", "bg-amber-50 text-amber-800 border-amber-200"],
+  AWAITING_STOCK: ["Waiting for Sales", "bg-amber-50 text-amber-800 border-amber-200"],
+  AVAILABILITY_CHECKED: ["Waiting for Sales", "bg-amber-50 text-amber-800 border-amber-200"],
+  CONFIRMED: ["Accepted", "bg-blue-50 text-blue-700 border-blue-200"],
+  PICKING: ["Picking", "bg-blue-50 text-blue-700 border-blue-200"],
   PACKING: ["Packed", "bg-purple-50 text-purple-700 border-purple-200"],
-  DISPATCHED: ["Handed to courier", "bg-emerald-50 text-emerald-700 border-emerald-200"],
-  DELIVERED: ["Handed to courier", "bg-emerald-50 text-emerald-700 border-emerald-200"],
+  DISPATCHED: ["Dispatched", "bg-emerald-50 text-emerald-700 border-emerald-200"],
+  DELIVERED: ["Dispatched", "bg-emerald-50 text-emerald-700 border-emerald-200"],
   CANCELLED: ["Cancelled", "bg-rose-50 text-rose-700 border-rose-200"],
 };
 const ACTION = {
@@ -51,6 +55,16 @@ const ACTION = {
   line_removed: "Line removed",
   line_reduced: "Line reduced",
   short_at_pick: "Short at pick",
+  proforma_sent: "Proforma Invoice sent to the shop",
+  proforma_change_asked: "Shop asked to change the prices",
+  prices_confirmed: "Prices confirmed by the shop",
+  price_skipped: "Price confirmation skipped",
+  checkout: "Checkout",
+  quantity_accepted: "Unusual quantity accepted",
+  price_changed: "Price changed",
+  disputed: "Moved to Disputed",
+  dispute_out: "Moved out of Disputed",
+  carton_charge_removed: "Carton charge removed from the bill",
   discount: "Discount given",
   discount_asked: "Discount asked of Accounts",
   discount_approved: "Discount approved",
@@ -135,7 +149,8 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [discounting, setDiscounting] = useState(false);
+  const [pricing, setPricing] = useState(false);
+  const [disputing, setDisputing] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
 
   const load = () =>
@@ -213,6 +228,10 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
         : o.customer_card.status === "Hold"
           ? "Account on Hold"
           : null;
+  // Stock order (manual 17.6): accepted only after the shop confirms the prices, or Sales skips it.
+  const priceBlock = waiting && o.price_card && !["confirmed", "skipped"].includes(o.price_card.state)
+    ? "Stock order: the shop confirms the prices first, or skip price confirmation"
+    : null;
   const dr = o.discount_request;
   const rxOrder = { dbId: o._id, status: o.status };
   const seesMoney = hasPermission("VIEW_PRICES");
@@ -221,6 +240,14 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
 
   // Decision 3B (30 Nov): short lines are cancelled at confirmation (section 16); say which first.
   const doConfirm = async () => {
+    // Manual 18.6: an order on Auto Hold (unusual quantity) is accepted by a person, with its quantity.
+    if (o.qty_check?.level === "Critical" && !o.qty_check.approved_at) {
+      const okQty = await confirm(
+        `This order is on Auto Hold for an unusual quantity${o.qty_check.reason ? ` (reason: ${o.qty_check.reason})` : ""}. Accepting the order accepts the quantity, with your name on it.`,
+        { title: "Accept the unusual quantity?", acceptLabel: "Accept the quantity" },
+      );
+      if (!okQty) return;
+    }
     if (shortLines.length) {
       const ok = await confirm(
         <div className="text-left">
@@ -280,11 +307,17 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
             >
               {o.order_number}
             </h1>
+            {o.customer_card.company_code && (
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200" title={`Company code of ${o.customer_card.business}`}>
+                {o.customer_card.company_code}
+              </span>
+            )}
             <span
               className={`text-[12px] font-semibold px-2.5 py-0.5 rounded-full border ${pill[1]}`}
             >
               ● {pill[0]}
             </span>
+            {o.disputed && <span className="text-[12px] font-semibold px-2.5 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200">● Disputed</span>}
           </div>
           <p className="text-[13px] text-slate-500 mt-1">
             {o.customer_card.name}
@@ -297,7 +330,16 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
           </p>
         </div>
       </div>
-      {drawer ? (
+      {/* Manual 17.8: every order can be printed, whatever its stage. */}
+      <button
+        type="button"
+        onClick={() => printOrder(o, { seesMoney, stage: pill[0] })}
+        className={`${btn} inline-flex items-center gap-1.5 self-start shrink-0`}
+        title="Print the order itself (not an invoice)"
+      >
+        <Printer size={15} /> Print order
+      </button>
+      {drawer && (
         <button
           type="button"
           onClick={onClose}
@@ -305,14 +347,6 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
           aria-label="Close"
         >
           <X size={18} />
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={() => window.print()}
-          className={`${btn} inline-flex items-center gap-1.5 self-start`}
-        >
-          <Printer size={15} /> Print
         </button>
       )}
     </div>
@@ -326,6 +360,19 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
           : "flex flex-col gap-4"
       }
     >
+      {o.order_note && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-[13px] text-blue-900">
+          <b className="block mb-0.5">Note for this order</b>
+          <div className="whitespace-pre-wrap">{o.order_note}</div>
+        </div>
+      )}
+      <DisputedNote order={o} onDone={changed} />
+      {o.can?.am_note && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-[13px] text-blue-800">
+          {o.status === "PACKING" ? "This order is packed." : "This order has gone out."} Account managers do not change orders: for a
+          change, contact the Owner or the Sales Reviewer.
+        </div>
+      )}
       {o.status !== "CANCELLED" ? (
         <div className="vw-card p-4 ">
           <ol className="flex items-start justify-between min-w-[520px]">
@@ -411,36 +458,48 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
         </div>
       )}
       {dr?.status === "PENDING" && (
-        <div className="rounded-xl p-3.5 bg-purple-50 border border-purple-200 text-[13px] text-purple-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <span>
-            Discount asked by <b>{dr.requested_by?.name || "staff"}</b>: {money(dr.value_before)} →{" "}
-            <b>{money(dr.value_after)}</b> ({dr.reason}). Below the next grade on{" "}
-            {dr.over_limit_lines} line{dr.over_limit_lines === 1 ? "" : "s"}: Accounts decide.
-          </span>
-          {o.can.discount_any && (
-            <span className="flex gap-2 shrink-0">
-              <button
-                disabled={busy}
-                className="h-8 px-3 rounded-lg bg-emerald-600 text-white text-[12px] font-semibold"
-                onClick={() => run(() => orderApi.decideDiscount(o._id, "APPROVE"), "Approved")}
-              >
-                Approve
-              </button>
-              <button
-                disabled={busy}
-                className="h-8 px-3 rounded-lg border border-rose-200 bg-white text-rose-600 text-[12px] font-semibold"
-                onClick={() => {
-                  const n = window.prompt("Why is it declined?");
-                  if (n && n.trim())
-                    run(() => orderApi.decideDiscount(o._id, "DECLINE", n.trim()), "Declined");
-                }}
-              >
-                Decline
-              </button>
-            </span>
-          )}
+        <div className="rounded-xl p-3.5 bg-slate-100 text-[13px] text-slate-700">
+          An old discount request by <b>{dr.requested_by?.name || "staff"}</b> was never decided
+          {seesMoney && dr.value_after ? ` (${money(dr.value_before)} → ${money(dr.value_after)})` : ""}. It was not applied; discounts on
+          an order are not given any more.
         </div>
       )}
+      {o.special_advice ? (
+        <div className="rounded-xl p-3.5 bg-amber-50 border border-amber-200 text-[13px] text-amber-900 flex gap-2">
+          <AlertTriangle size={16} className="shrink-0 mt-0.5 text-amber-600" />
+          <span>
+            <b>Recommendation for Sales:</b> {o.special_advice.lines} line{o.special_advice.lines === 1 ? " uses a special price" : "s use special prices"}, and{" "}
+            {o.customer_card.name}&apos;s sales are going down
+            {o.special_advice.current !== undefined ? `: ${money(o.special_advice.current)} in the last 90 days against ${money(o.special_advice.previous)} in the 90 days before` : ""}{" "}
+            (<b>{o.special_advice.pct}%</b>). Review whether these special prices should stay. Nothing changes by itself.{" "}
+            <Link to={`/customer/${o.customer_card._id}`} className="text-blue-700 underline">Open the customer</Link>
+          </span>
+        </div>
+      ) : null}
+      {/* Manual 18.6: the checkout window — where it goes, and an unusual parcel quantity (Auto Hold). */}
+      {o.dispatch_to?.kind === "new" && (
+        <div className="rounded-xl p-3.5 bg-sky-50 border border-sky-200 text-[13px] text-sky-900">
+          <b>Dispatch to:</b> new address for this order · {o.dispatch_to.name}, {o.dispatch_to.text}
+          {o.dispatch_to.phone ? ` · ${o.dispatch_to.phone}` : ""} · {o.delivery_partner || "courier not set"} · by {o.courier_mode || "Surface"}
+        </div>
+      )}
+      {o.qty_check?.lines?.length > 0 && (
+        <div
+          className={`rounded-xl p-3.5 border text-[13px] ${
+            o.qty_check.level === "Critical" && !o.qty_check.approved_at ? "bg-rose-50 border-rose-200 text-rose-900" : "bg-amber-50 border-amber-200 text-amber-900"
+          }`}
+        >
+          <b>Unusual quantity:</b>{" "}
+          {o.qty_check.lines.map((l) => `${l.name}${l.range ? " " + l.range : ""} ${l.pairs} pairs (usual ${l.usual}, most ${l.most}) · ${l.level}`).join("; ")}
+          {o.qty_check.reason ? ` · reason: ${o.qty_check.reason}` : ""}
+          {o.qty_check.approved_at
+            ? ` · accepted by ${o.qty_check.approved_by_name} ${when(o.qty_check.approved_at)}`
+            : o.qty_check.level === "Critical"
+              ? " · on Auto Hold until a person accepts the order"
+              : ""}
+        </div>
+      )}
+      <PriceConfirmationCard order={o} busy={busy} blocked={creditBlock} shortLines={shortLines} onDone={changed} />
 
       <Card
         title="Lines"
@@ -486,7 +545,7 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
                         <div className="min-w-0">
                           <span className="text-slate-800">
                             {it.product_name_text}
-                            {it.product_id?.range_label ? ` · ${it.product_id.range_label}` : ""}
+                            {it.range_text ? ` · ${it.range_text}` : ""}
                           </span>
                           <div className="text-[11px] text-slate-500">
                             {[
@@ -530,7 +589,17 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
                             {money(it.normal_pair_price)}
                           </del>
                         )}
-                        {money(it.pair_price)}
+                        {it.single_lens ? (
+                          <>
+                            {money(it.single_lens.rate)} <span className="text-[11px] text-slate-500">/ lens</span>
+                            <div className="text-[11px] text-slate-500 whitespace-nowrap">½ pair {money(it.single_lens.half_price)} + premium {money(it.single_lens.lens_premium)}</div>
+                          </>
+                        ) : money(it.pair_price)}
+                        {it.special && (
+                          <div>
+                            <SpecialStar special={it.special} price={it.pair_price} />
+                          </div>
+                        )}
                       </td>
                     )}
                     <td className="py-2.5 px-2">
@@ -581,6 +650,15 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
                   </tr>
                 );
               })}
+              {seesMoney && (o.different_power || []).map((c) => (
+                <tr key={`${c.name}${c.group}`} className="border-b border-slate-50 align-top bg-slate-50/60">
+                  <td className="py-2.5 px-1 text-slate-800">Different power charge<div className="text-[11px] text-slate-500">{c.name} · Group {c.group}</div></td>
+                  <td className="py-2.5 px-1 text-[12px] text-slate-500">Right and left differ</td>
+                  <td className="py-2.5 px-1 text-right">{c.pairs}<div className="text-[11px] text-slate-500">pair{c.pairs === 1 ? "" : "s"}</div></td>
+                  <td className="py-2.5 px-1 text-right">{money(c.charge)}<div className="text-[11px] text-slate-500">= {money(c.amount)}</div></td>
+                  <td /><td />
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -602,6 +680,9 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
           </div>
         )}
       </Card>
+
+      <ProgressiveCard order={o} />
+      <CartonCard order={o} onDone={changed} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <Card title="Customer">
@@ -641,7 +722,7 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
                     ],
                   ]
                 : []),
-              ["Courier", o.customer_card.courier || "—"],
+              ["Courier", `${o.customer_card.courier || "—"} · by ${o.customer_card.courier_mode || "Surface"}`],
               ...(o.business_owner ? [["Business", `${o.business_owner}'s business`]] : []),
               ...(o.customer_ref ? [["Their reference", o.customer_ref]] : []),
             ]}
@@ -651,7 +732,8 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
           <KV
             rows={[
               ["Boxes", o.cartons_count ? `${o.cartons_count}` : "—"],
-              ["Courier", o.delivery_partner || "—"],
+              ["Courier", `${o.delivery_partner || "—"} · by ${o.courier_mode || "Surface"}`],
+              ...(o.dispatch_to?.kind === "new" ? [["Dispatch to", `${o.dispatch_to.name}, ${o.dispatch_to.text}`]] : []),
               ...(o.freight
                 ? [["Freight (receipt)", `${money(o.freight.amount)} · ${o.freight.basis}`]]
                 : []),
@@ -739,7 +821,7 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
   );
 
   const anyAction =
-    o.can.confirm || o.can.cancel || o.can.discount || o.over_limit?.can_approve || o.invoice;
+    o.can.confirm || o.can.cancel || o.can.price_change || o.can.dispute_in || o.over_limit?.can_approve || o.invoice;
   const footer = anyAction ? (
     <div
       className={
@@ -750,13 +832,13 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
     >
       {o.can.confirm && (
         <button
-          disabled={busy || !!creditBlock}
-          title={creditBlock || "Reserve the stock and send it to the warehouse"}
+          disabled={busy || !!creditBlock || !!priceBlock}
+          title={creditBlock || priceBlock || "Reserve the stock and send it to the warehouse"}
           onClick={doConfirm}
           className="vw-btn-primary h-10 px-4 text-[13px] font-semibold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={15} />} Confirm
-          order
+          {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={15} />} Accept order
+          &amp; send for picking
         </button>
       )}
       {o.over_limit?.can_approve && waiting && (
@@ -777,14 +859,14 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
           Cancel order
         </button>
       )}
-      {o.can.discount && (
-        <button
-          disabled={busy || dr?.status === "PENDING"}
-          title={dr?.status === "PENDING" ? "A discount already waits for Accounts" : ""}
-          onClick={() => setDiscounting(true)}
-          className={btn}
-        >
-          Give a discount
+      {o.can.dispute_in && (
+        <button disabled={busy} onClick={() => setDisputing(true)} className={btn}>
+          Move to Disputed
+        </button>
+      )}
+      {o.can.price_change && (
+        <button disabled={busy} onClick={() => setPricing(true)} className={btn}>
+          Change a price
         </button>
       )}
       {o.invoice && (
@@ -811,14 +893,8 @@ export function OrderView({ id, drawer = false, onClose, onChanged }) {
       {cancelling && (
         <CancelOrderModal order={o} onClose={() => setCancelling(false)} onDone={changed} />
       )}
-      {discounting && (
-        <DiscountModal
-          order={o}
-          canAny={o.can.discount_any}
-          onClose={() => setDiscounting(false)}
-          onDone={changed}
-        />
-      )}
+      {pricing && <ChangePriceModal order={o} onClose={() => setPricing(false)} onDone={changed} />}
+      {disputing && <DisputeModal order={o} onClose={() => setDisputing(false)} onDone={changed} />}
       {confirmDialog}
     </>
   );

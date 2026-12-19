@@ -1,6 +1,7 @@
 // The detailed views under the six Performance cards of the customer page (manual 10.2).
 // Each view gets the overview data (orders of 24 months, product-month cells) and works out its
-// numbers in the browser. Staff who never see money get pieces instead of amounts.
+// numbers in the browser. Staff who never see money get pairs instead of amounts (the page turns
+// pieces into pairs when the data arrives).
 import { useMemo, useState } from "react";
 import { DateInput } from "@/components/common/DateInput";
 import { Link } from "@tanstack/react-router";
@@ -99,15 +100,15 @@ export function SalesView({ data, metric }) {
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         {money && <Kpi tone="blue" label="Sales" value={inr(cur.value)} delta={change(cur.value, prev.value)} note={`vs the ${days} days before`} />}
         <Kpi tone="green" label="Orders" value={num(cur.n)} delta={change(cur.n, prev.n)} note="" />
-        <Kpi tone="purple" label="Pieces" value={num(cur.pieces)} delta={change(cur.pieces, prev.pieces)} note="" />
-        <Kpi tone="orange" label={money ? "Avg. order value" : "Pieces per order"} value={money ? inr(cur.aov) : num(Math.round(cur.ppo))} />
+        <Kpi tone="purple" label="Pairs" value={num(cur.pieces)} delta={change(cur.pieces, prev.pieces)} note="" />
+        <Kpi tone="orange" label={money ? "Avg. order value" : "Pairs per order"} value={money ? inr(cur.aov) : num(Math.round(cur.ppo * 10) / 10)} />
       </div>
       <Seg options={[["month", "Month-wise"], ["week", "Week-wise"]]} value={mode} onChange={setMode} />
       {mode === "month" ? (
         <>
           <BarsChart data={months.map((m) => ({ label: mLabel(m.key, now, months.length > 12), value: Math.round(useValue ? m.value : m.pieces), dim: m.key === keyOf(now) }))} fmt={f} short={s} />
           <Table
-            head={<tr><Th>Month</Th><Th right>Orders</Th><Th right>Pieces</Th>{money && <Th right>Sales</Th>}{money && <Th right>Avg. order</Th>}</tr>}
+            head={<tr><Th>Month</Th><Th right>Orders</Th><Th right>Pairs</Th>{money && <Th right>Sales</Th>}{money && <Th right>Avg. order</Th>}</tr>}
             foot={<tr><Td bold>Total</Td><Td right bold>{num(sum.n)}</Td><Td right bold>{num(sum.pieces)}</Td>{money && <Td right bold>{inr(sum.value)}</Td>}{money && <Td right bold>{inr(sum.aov)}</Td>}</tr>}>
             {months.slice().reverse().map((m) => (
               <tr key={m.key}><Td>{monthLabel(m.key, true)}{m.key === keyOf(now) && <span className="block text-[11px] text-slate-400">part of the month</span>}</Td><Td right>{num(m.n)}</Td><Td right>{num(m.pieces)}</Td>{money && <Td right>{inr(m.value)}</Td>}{money && <Td right>{inr(m.aov)}</Td>}</tr>
@@ -117,7 +118,7 @@ export function SalesView({ data, metric }) {
       ) : (
         <>
           <TrendChart data={weeks.map((w) => ({ label: `${ist(w.start).d}/${ist(w.start).m + 1}`, value: Math.round(useValue ? w.value : w.pieces) }))} fmt={f} short={s} />
-          <Table head={<tr><Th>Week starting</Th><Th right>Orders</Th><Th right>Pieces</Th>{money && <Th right>Sales</Th>}</tr>}>
+          <Table head={<tr><Th>Week starting</Th><Th right>Orders</Th><Th right>Pairs</Th>{money && <Th right>Sales</Th>}</tr>}>
             {weeks.slice().reverse().map((w) => (
               <tr key={w.start}><Td>{dmy(w.start)}</Td><Td right>{num(w.n)}</Td><Td right>{num(w.pieces)}</Td>{money && <Td right>{inr(w.value)}</Td>}</tr>
             ))}
@@ -148,10 +149,10 @@ export function OrdersView({ data }) {
       <PeriodPicker value={P.period} onChange={P.setPeriod} custom={P.custom} setCustom={P.setCustom} now={now} />
       <BarsChart data={months.map((m) => ({ label: mLabel(m.key, now, months.length > 12), value: m.n, dim: m.key === keyOf(now) }))} fmt={(v) => `${num(v)} orders`} short={num} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Table head={<tr><Th>Financial year</Th><Th right>Orders</Th><Th right>A month (avg.)</Th><Th right>Pieces</Th></tr>}>
+        <Table head={<tr><Th>Financial year</Th><Th right>Orders</Th><Th right>A month (avg.)</Th><Th right>Pairs</Th></tr>}>
           {fys.map((y) => <tr key={y.label}><Td>{y.label}{y.partial && <span className="text-slate-400"> (so far)</span>}</Td><Td right>{num(y.n)}</Td><Td right>{y.avg.toFixed(1)}</Td><Td right>{num(y.pieces)}</Td></tr>)}
         </Table>
-        <Table head={<tr><Th>Month</Th><Th right>Orders</Th><Th right>Pieces</Th>{data.money && <Th right>Avg. order</Th>}</tr>}>
+        <Table head={<tr><Th>Month</Th><Th right>Orders</Th><Th right>Pairs</Th>{data.money && <Th right>Avg. order</Th>}</tr>}>
           {months.slice().reverse().map((m) => <tr key={m.key}><Td>{mLabel(m.key, now)}</Td><Td right>{num(m.n)}</Td><Td right>{num(m.pieces)}</Td>{data.money && <Td right>{inr(m.aov)}</Td>}</tr>)}
         </Table>
       </div>
@@ -173,17 +174,17 @@ export function AovView({ data }) {
     <div className="flex flex-col gap-4">
       <PeriodPicker value={P.period} onChange={P.setPeriod} custom={P.custom} setCustom={P.setCustom} now={now} />
       <div className="grid gap-3 grid-cols-2 lg:grid-cols-3">
-        <Kpi tone="purple" label={money ? "Avg. order value" : "Pieces per order"} value={money ? inr(totals(list).aov) : num(Math.round(totals(list).ppo))} />
-        <Kpi tone="orange" label="Biggest order" value={big ? (money ? inr(big.value) : `${num(big.pieces)} pcs`) : "—"} />
+        <Kpi tone="purple" label={money ? "Avg. order value" : "Pairs per order"} value={money ? inr(totals(list).aov) : num(Math.round(totals(list).ppo * 10) / 10)} />
+        <Kpi tone="orange" label="Biggest order" value={big ? (money ? inr(big.value) : `${num(big.pieces)} pairs`) : "—"} />
         {big && (
           <div className="rounded-xl border border-slate-200 p-3 bg-white text-[13px] flex flex-col justify-center">
             <Link to="/orders/$id" params={{ id: String(big._id) }} className="font-semibold text-blue-600 hover:underline">{big.number}</Link>
-            <span className="text-slate-500">{dmy(big.at)} · {big.type === "parcel" ? "Parcel" : "Stock"} · {num(big.pieces)} pcs</span>
+            <span className="text-slate-500">{dmy(big.at)} · {big.type === "parcel" ? "Parcel" : "Stock"} · {num(big.pieces)} pairs</span>
           </div>
         )}
       </div>
-      <TrendChart data={months.map((m) => ({ label: mLabel(m.key, now, months.length > 12), value: Math.round(metric(m)) }))} fmt={money ? inr : (v) => `${num(v)} pcs`} short={money ? inrShort : num} />
-      <Table head={<tr><Th>Month</Th><Th right>Orders</Th>{money && <Th right>Sales</Th>}<Th right>{money ? "Avg. order" : "Pieces per order"}</Th></tr>}>
+      <TrendChart data={months.map((m) => ({ label: mLabel(m.key, now, months.length > 12), value: Math.round(metric(m)) }))} fmt={money ? inr : (v) => `${num(v)} pairs`} short={money ? inrShort : num} />
+      <Table head={<tr><Th>Month</Th><Th right>Orders</Th>{money && <Th right>Sales</Th>}<Th right>{money ? "Avg. order" : "Pairs per order"}</Th></tr>}>
         {months.slice().reverse().map((m) => <tr key={m.key}><Td>{mLabel(m.key, now)}</Td><Td right>{num(m.n)}</Td>{money && <Td right>{inr(m.value)}</Td>}<Td right>{money ? inr(m.aov) : num(Math.round(m.ppo))}</Td></tr>)}
       </Table>
     </div>
@@ -200,7 +201,7 @@ export function LastView({ data }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] text-slate-600">{avg === null ? "Not enough orders yet to say how often this shop orders." : <>This shop orders about every <b>{avg} days</b> (last {rows.length} orders).</>}</p>
-      <Table head={<tr><Th>#</Th><Th>Date</Th><Th>Day</Th><Th>Order</Th><Th right>Pieces</Th>{money && <Th right>Value</Th>}<Th right>Days since the order before</Th></tr>}>
+      <Table head={<tr><Th>#</Th><Th>Date</Th><Th>Day</Th><Th>Order</Th><Th right>Pairs</Th>{money && <Th right>Value</Th>}<Th right>Days since the order before</Th></tr>}>
         {rows.length === 0 && <tr><Td>No orders yet.</Td></tr>}
         {rows.map((o, i) => (
           <tr key={o._id} className="hover:bg-slate-50">
@@ -229,10 +230,10 @@ export function TopView({ data, metric }) {
       <PeriodPicker value={P.period} onChange={P.setPeriod} custom={P.custom} setCustom={P.setCustom} now={now} />
       <div className="flex flex-wrap gap-2">
         <Seg options={[[10, "Top 10"], [15, "Top 15"], [20, "Top 20"]]} value={n} onChange={setN} />
-        {money && <Seg options={[["v", "By amount"], ["q", "By pieces"]]} value={by} onChange={setBy} />}
+        {money && <Seg options={[["v", "By amount"], ["q", "By pairs"]]} value={by} onChange={setBy} />}
       </div>
       <p className="text-[12px] text-slate-400">Counted by whole months ({monthLabel(keys[0] || keyOf(now), true)} to {monthLabel(keys[keys.length - 1] || keyOf(now), true)}).</p>
-      <Table head={<tr><Th>#</Th><Th>Product</Th><Th right>Pieces</Th>{money && <Th right>Sales</Th>}<Th>Share</Th></tr>}>
+      <Table head={<tr><Th>#</Th><Th>Product</Th><Th right>Pairs</Th>{money && <Th right>Sales</Th>}<Th>Share</Th></tr>}>
         {rows.length === 0 && <tr><Td>No sales in this period.</Td></tr>}
         {rows.slice(0, n).map((r, i) => {
           const share = total ? ((by === "v" ? r.v : r.q) / total) * 100 : 0;
@@ -279,14 +280,14 @@ export function GrowthView({ data, metric }) {
       return { label: `Q${x.q + 1} ${String(x.fy).slice(2)}–${String(x.fy + 1).slice(2)}`, value: sumIn(x.a, x.b), before: prev ? sumIn(prev.a, prev.b) : 0, beforeLabel: prev ? `Q${prev.q + 1}` : "—", partial: x.b > now };
     });
   }
-  const f = useValue ? inr : (v) => `${num(Math.round(v))} pcs`;
+  const f = useValue ? inr : (v) => `${num(v)} pairs`;
   return (
     <div className="flex flex-col gap-4">
       <Seg options={[["mom", "Month on month"], ["qoq", "Quarter on quarter"], ["yoy", "Year on year"]]} value={mode} onChange={setMode} />
       <ComboChart data={rows.map((r) => ({ label: r.label + (r.partial ? "*" : ""), value: Math.round(r.value), before: Math.round(r.before), dim: r.partial }))} fmt={f} short={useValue ? inrShort : num}
         barName="This period" lineName={mode === "yoy" ? "Same month a year before" : mode === "qoq" ? "Quarter before" : "Month before"} />
       <p className="text-[12px] text-slate-400">* not complete yet: its change will look low until it ends. History goes back 24 months, so year on year works for the last 12 months.</p>
-      <Table head={<tr><Th>{mode === "qoq" ? "Quarter" : "Month"}</Th><Th right>{useValue ? "Sales" : "Pieces"}</Th><Th right>Compared with</Th><Th right>Change</Th></tr>}>
+      <Table head={<tr><Th>{mode === "qoq" ? "Quarter" : "Month"}</Th><Th right>{useValue ? "Sales" : "Pairs"}</Th><Th right>Compared with</Th><Th right>Change</Th></tr>}>
         {rows.slice().reverse().map((r) => (
           <tr key={r.label}><Td>{r.label}{r.partial && <span className="text-slate-400"> (not complete)</span>}</Td><Td right>{f(r.value)}</Td><Td right>{f(r.before)} <span className="text-slate-400">· {r.beforeLabel}</span></Td><Td right><Delta value={change(r.value, r.before)} /></Td></tr>
         ))}
@@ -304,7 +305,7 @@ const VIEWS = {
   growth: ["Sales growth", GrowthView],
 };
 
-// The view opened under the cards, with Amount (₹) / Pieces where money can be shown.
+// The view opened under the cards, with Amount (₹) / Pairs where money can be shown.
 export function PerfPanel({ view, data, name, onClose }) {
   const [metric, setMetric] = useState(data.money ? "v" : "q");
   const [title, View] = VIEWS[view] || [];
@@ -320,7 +321,7 @@ export function PerfPanel({ view, data, name, onClose }) {
         {hasMetric && (
           <select value={metric} onChange={(e) => setMetric(e.target.value)} className="h-9 px-2 rounded-lg border border-slate-200 bg-white text-[13px]" aria-label="Amount or pieces">
             <option value="v">Amount (₹)</option>
-            <option value="q">Pieces</option>
+            <option value="q">Pairs</option>
           </select>
         )}
         <button type="button" onClick={onClose} className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"><X size={15} /> Close</button>

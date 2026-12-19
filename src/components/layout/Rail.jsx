@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Headphones, X, List, LayoutGrid, ChevronLeft } from "lucide-react";
 import { hasPermission } from "@/lib/permissions";
-import { visibleNav, activeNav } from "./navConfig";
+import { visibleNav, activeNav, rememberPage, menuLink } from "./navConfig";
 import "@/styles/veriwide.css";
 
 export const SIDE_MIN = 160;
@@ -57,9 +57,12 @@ function ModeButtons({ mode, onMode, vertical = false }) {
 
 export function Rail({ mobileOpen = false, onMobileClose, mode = "full", onMode, onWidth, counts = {}, accessVersion = 0 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const search = useRouterState({ select: (s) => s.location.search });
   const nav = useMemo(() => visibleNav(), [accessVersion]); // redrawn when the live rights change (manual 33)
   const { top: activeTop, item: activeItem } = activeNav(nav, pathname);
   const railRef = useRef(null);
+  // Remember this page's tab and filters for its menu item (manual 5.2).
+  useEffect(() => { rememberPage(activeItem, pathname, search); }, [activeItem, pathname, search]);
 
   // Close the phone menu with Esc.
   useEffect(() => {
@@ -95,7 +98,7 @@ export function Rail({ mobileOpen = false, onMobileClose, mode = "full", onMode,
           return (
             <div key={top.key}>
               <Link
-                to={top.to}
+                {...menuLink(top)}
                 className={`vw-nav ${iconsOnly ? "vw-nav-collapsed relative" : "w-full"} ${isActive ? "active" : isOpen ? "vw-nav-open" : ""}`}
                 title={top.label}
                 onClick={close}
@@ -111,7 +114,7 @@ export function Rail({ mobileOpen = false, onMobileClose, mode = "full", onMode,
                     return (
                       <Link
                         key={child.key}
-                        to={child.to}
+                        {...menuLink(child)}
                         title={child.label}
                         onClick={close}
                         className={`vw-nav vw-subnav w-full ${activeItem?.key === child.key ? "active" : ""}`}

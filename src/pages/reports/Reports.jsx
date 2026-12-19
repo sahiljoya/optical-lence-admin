@@ -316,8 +316,8 @@ export function Reports() {
               className="h-10 px-3 bg-white border border-slate-200 rounded-lg text-[13px] font-medium text-slate-700 focus:outline-none focus:border-blue-500 w-full sm:w-auto flex-1 sm:flex-none"
             >
               <option value="">Both Businesses</option>
-              <option value="Arsh Optical">Arsh Optical</option>
-              <option value="Sunshine Optical">Sunshine Optical</option>
+              <option value="Arsh Optical">Arsh Opticals</option>
+              <option value="Sunshine Optical">Sunshine Opticals</option>
             </select>
           )}
           <select

@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Loader2, Search, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import { customerService } from "@/services/customerService";
 import { notify } from "@/lib/notify";
 import { hasPermission } from "@/lib/permissions";
 import { PRICE_GRADES, priceGradeLabel } from "@/lib/terms";
 import { BusinessScopeNote } from "@/components/common/BusinessScopeNote";
 import { CallWindow } from "@/components/customers/CallWindow";
+import { CustomerPicker } from "@/components/customers/CustomerPicker";
+import { DateInput } from "@/components/common/DateInput";
 import "@/styles/veriwide.css";
 
-// Customers › Order follow-ups (manual 13.4): who to call today, the next 14 days, promises to pay,
-// grievances, shops on follow-up and every call logged.
+// Interaction › Follow-ups (manual 13.4, 13.5 release 1.26): who to call today, the next 14 days,
+// promises to pay, promises to purchase, grievances, shops on follow-up and every call logged.
+// New follow-up (any party), New party (owners and reviewers), filters that work together on every
+// list; account managers get no New order (they call, then log the feedback).
 const DAY = 24 * 60 * 60 * 1000;
 const IST = 330 * 60 * 1000;
 const dayStart = (ts) => Math.floor((ts + IST) / DAY) * DAY - IST;
@@ -18,8 +22,11 @@ const fmt = (ms, o = { day: "numeric", month: "short", year: "numeric" }) => (ms
 const dm = (ms) => fmt(ms, { day: "numeric", month: "short" });
 const tm = (ms) => new Date(ms).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
-const TABS = [["due", "To call"], ["up", "Upcoming (calendar)"], ["ptp", "Promises to pay"], ["griev", "Grievances"], ["set", "Shops on follow-up"], ["log", "Calls logged"]];
-const PILL = { Kept: "bg-emerald-50 text-emerald-700 border-emerald-200", Broken: "bg-rose-50 text-rose-700 border-rose-200", Pending: "bg-amber-50 text-amber-800 border-amber-200", Open: "bg-amber-50 text-amber-800 border-amber-200", Resolved: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+const TABS = [["due", "To call"], ["up", "Upcoming (calendar)"], ["ptp", "Promises to pay"], ["pur", "Promises to purchase"], ["griev", "Grievances"], ["set", "Shops on follow-up"], ["log", "Calls logged"]];
+const CREATED = [["", "Any"], ["today", "Today"], ["yday", "Yesterday"], ["7", "7 days"], ["30", "30 days"], ["range", "From – to"]];
+const NO_FILTER = { q: "", c: "", ca: "", cb: "", sa: "", sb: "", o: "" };
+const filterOn = (F) => !!(F.q.trim() || F.c || F.sa || F.sb || F.o);
+const PILL = { "Order Placed": "bg-emerald-50 text-emerald-700 border-emerald-200", Missed: "bg-rose-50 text-rose-700 border-rose-200", Kept: "bg-emerald-50 text-emerald-700 border-emerald-200", Broken: "bg-rose-50 text-rose-700 border-rose-200", Pending: "bg-amber-50 text-amber-800 border-amber-200", Open: "bg-amber-50 text-amber-800 border-amber-200", Resolved: "bg-emerald-50 text-emerald-700 border-emerald-200" };
 const Pill = ({ s }) => <span className={`inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-full border ${PILL[s] || "bg-slate-50 text-slate-600 border-slate-200"}`}>{s}</span>;
 const th = "py-2.5 px-3 text-left text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-500 font-semibold";
 const td = "py-2.5 px-3 align-top";
@@ -53,7 +60,10 @@ export function Followups() {
   const [tab, setTab] = useState(TABS.some(([k]) => k === search?.tab) ? search.tab : "due");
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState("");
+  const [F, setF] = useState(() => { try { return { ...NO_FILTER, ...JSON.parse(sessionStorage.getItem("voc_fu_filter") || "{}") }; } catch { return NO_FILTER; } });
+  const [qLive, setQLive] = useState(F.q);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState(null);
   const [page, setPage] = useState(1);
   const [day, setDay] = useState(null);
   const [calling, setCalling] = useState(null);
@@ -62,12 +72,11 @@ export function Followups() {
   const [setting, setSetting] = useState(null); // { shop, days }
   const [bulk, setBulk] = useState(null); // { grade, days, only_empty }
   const [busy, setBusy] = useState(false);
-  const canOrder = hasPermission("PLACE_ORDER");
-
-  const load = useCallback(async (t = tab, text = q, p = 1, append = false) => {
+  const load = useCallback(async (t = tab, flt = F, p = 1, append = false) => {
     setLoading(true);
     try {
-      const r = await customerService.getFollowups({ tab: t, q: text || undefined, page: p });
+      const c = flt.c === "range" && !flt.ca && !flt.cb ? "" : flt.c;
+      const r = await customerService.getFollowups({ tab: t, q: flt.q.trim() || undefined, c: c || undefined, ca: c === "range" ? flt.ca : undefined, cb: c === "range" ? flt.cb : undefined, sa: flt.sa || undefined, sb: flt.sb || undefined, o: flt.o || undefined, page: p });
       setData((prev) => (append && prev ? { ...r.data, list: [...prev.list, ...r.data.list] } : r.data));
       setPage(p);
     } catch (e) {
@@ -75,20 +84,31 @@ export function Followups() {
     } finally {
       setLoading(false);
     }
-  }, [tab, q]);
+  }, [tab, F]);
 
-  useEffect(() => { setDay(null); load(tab, q, 1); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setDay(null); load(tab, F, 1); }, [tab, F]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { try { sessionStorage.setItem("voc_fu_filter", JSON.stringify(F)); } catch { /* private mode */ } }, [F]);
+  // Party name: searched as you type (a short pause first).
+  useEffect(() => {
+    if (qLive === F.q) return undefined;
+    const t = setTimeout(() => setF((x) => ({ ...x, q: qLive })), 300);
+    return () => clearTimeout(t);
+  }, [qLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setFilter = (patch) => setF((x) => ({ ...x, ...patch }));
+  const clearFilters = () => { setQLive(""); setF(NO_FILTER); };
+  const reload = () => load(tab, F, 1);
 
   const pickTab = (t) => { setTab(t); navigate({ to: "/followups", search: { tab: t }, replace: true }); };
   const s = data?.summary;
   const money = !!s?.money;
   const canSet = !!s?.can_set;
+  const canOrder = hasPermission("PLACE_ORDER") && !s?.no_new_order; // 13.5: account managers call, then log
   const list = data?.list || [];
 
   const resolve = async () => {
     if (!resolveNote.trim()) return notify.warning("Write how it was resolved.");
     setBusy(true);
-    try { await customerService.resolveGrievance(resolving.call._id, resolveNote.trim()); notify.success("Grievance resolved"); setResolving(null); setResolveNote(""); load(tab, q, 1); }
+    try { await customerService.resolveGrievance(resolving.call._id, resolveNote.trim()); notify.success("Grievance resolved"); setResolving(null); setResolveNote(""); reload(); }
     catch (e) { notify.error(e.message || "Could not resolve."); }
     finally { setBusy(false); }
   };
@@ -96,7 +116,7 @@ export function Followups() {
     const days = setting.off ? null : Math.round(Number(setting.days));
     if (!setting.off && !(days >= 1)) return notify.warning("Type the days, or choose Off.");
     setBusy(true);
-    try { const r = await customerService.setFollowDays(setting.shop._id, days); notify.success(r.message || "Saved"); setSetting(null); load(tab, q, 1); }
+    try { const r = await customerService.setFollowDays(setting.shop._id, days); notify.success(r.message || "Saved"); setSetting(null); reload(); }
     catch (e) { notify.error(e.message || "Could not save."); }
     finally { setBusy(false); }
   };
@@ -104,14 +124,14 @@ export function Followups() {
     const days = bulk.off ? null : Math.round(Number(bulk.days));
     if (!bulk.off && !(days >= 1)) return notify.warning("Type Every (days), or choose Off.");
     setBusy(true);
-    try { const r = await customerService.bulkFollowDays({ grade: bulk.grade, days, only_empty: bulk.only_empty }); notify.success(r.message || "Applied"); setBulk(null); load(tab, q, 1); }
+    try { const r = await customerService.bulkFollowDays({ grade: bulk.grade, days, only_empty: bulk.only_empty }); notify.success(r.message || "Applied"); setBulk(null); reload(); }
     catch (e) { notify.error(e.message || "Could not apply."); }
     finally { setBusy(false); }
   };
 
   const actions = (shop) => (
     <div className="flex gap-1.5 justify-end">
-      <button className="vw-btn-primary h-8 px-3 text-[12px] font-semibold rounded-lg" onClick={() => setCalling(shop._id)}>Called</button>
+      <button className="vw-btn-primary h-8 px-3 text-[12px] font-semibold rounded-lg" onClick={() => setCalling({ id: shop._id })}>Called</button>
       {canOrder && <Link to="/orders/new" search={{ customer: String(shop._id) }} className={btn}>New order</Link>}
     </div>
   );
@@ -175,12 +195,36 @@ export function Followups() {
             {money && <td className={`${td} text-right`}>{inr(x.paid)}</td>}
             <td className={td}><Pill s={x.state} />{x.call.superseded && x.state !== "Kept" && <div className="text-[10px] text-slate-400 mt-0.5">a later call replaced it</div>}</td>
             <td className={td}>{x.call.by} · {dm(x.call.at)}</td>
-            <td className={`${td} text-right`}>{x.state !== "Kept" && <button className={btn} onClick={() => setCalling(x.shop._id)}>Call</button>}</td>
+            <td className={`${td} text-right`}>{x.state !== "Kept" && <button className={btn} onClick={() => setCalling({ id: x.shop._id })}>Call</button>}</td>
           </tr>
         ))}
         {!list.length && <tr><td colSpan={7} className="py-10 text-center text-slate-500">No promises to pay in the last 60 days.</td></tr>}
       </tbody>
     </table>
+  );
+  else if (tab === "pur") body = (
+    <>
+      <div className="px-4 py-2.5 border-b border-slate-100 text-[12px] text-slate-500">Order Placed when the shop orders the product by 3 days after the date; Missed after that.</div>
+      <table className="w-full min-w-[900px] text-[12px] sm:text-[13px]">
+        <thead style={{ background: "var(--soft-bg)" }}><tr><th className={th}>Shop</th><th className={th}>Promised on</th><th className={th}>Expected date</th><th className={th}>Product</th><th className={`${th} text-right`}>Pairs</th>{money && <th className={`${th} text-right`}>Value</th>}<th className={th}>Status</th><th className={th}>Note</th><th className={th} /></tr></thead>
+        <tbody>
+          {list.map((x) => (
+            <tr key={x.call._id} className="border-t border-slate-100">
+              <td className={td}><ShopCell s={x.shop} /></td>
+              <td className={`${td} whitespace-nowrap`}>{fmt(x.call.at)}<div className="text-[11px] text-slate-500">{x.call.by}</div></td>
+              <td className={`${td} whitespace-nowrap`}>{fmt(x.expected_at)}</td>
+              <td className={td}>{x.call.pur?.name || "—"}</td>
+              <td className={`${td} text-right`}>{x.call.pur?.pairs || "—"}</td>
+              {money && <td className={`${td} text-right`}>{x.call.pur?.value ? inr(x.call.pur.value) : "—"}</td>}
+              <td className={td}><Pill s={x.state} />{x.note && <div className="text-[11px] text-amber-700 font-semibold mt-0.5">{x.note}</div>}{x.order && <div className="text-[11px] mt-0.5"><Link to={`/orders/${x.order._id}`} className="text-blue-600 hover:underline">{x.order.order_number || "Order"}</Link></div>}</td>
+              <td className={td}>{x.call.note || ""}</td>
+              <td className={`${td} text-right`}>{x.state !== "Order Placed" && <button className={btn} onClick={() => setCalling({ id: x.shop._id })}>Call</button>}</td>
+            </tr>
+          ))}
+          {!list.length && <tr><td colSpan={9} className="py-10 text-center text-slate-500">No promises to purchase. Log a call and choose “Promise to Purchase”.</td></tr>}
+        </tbody>
+      </table>
+    </>
   );
   else if (tab === "griev") body = (
     <table className="w-full min-w-[820px] text-[12px] sm:text-[13px]">
@@ -244,7 +288,7 @@ export function Followups() {
       {data?.hasMore && (
         <div className="px-4 py-2.5 border-t border-slate-100 text-[12px] text-slate-500 flex justify-between">
           <span>Showing {list.length} of {data.total}</span>
-          <button disabled={loading} onClick={() => load(tab, q, page + 1, true)} className="font-semibold text-blue-600 hover:underline disabled:opacity-60">Show 50 more</button>
+          <button disabled={loading} onClick={() => load(tab, F, page + 1, true)} className="font-semibold text-blue-600 hover:underline disabled:opacity-60">Show 50 more</button>
         </div>
       )}
     </>
@@ -254,16 +298,53 @@ export function Followups() {
     <>
       <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3 mt-1 sm:mt-2 mb-4">
         <div className="min-w-0">
-          <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">Order follow-ups</h1>
-          <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-2xl">Who to call today: shops with a date set on the last call (call back, promise to pay, no response, grievance…) and shops that have not ordered for their set number of days.</p>
+          <h1 className="text-base sm:text-xl md:text-2xl font-bold tracking-tight text-slate-900">Follow-ups</h1>
+          <p className="text-[11px] sm:text-[13px] text-slate-500 mt-1 max-w-2xl">Every follow-up in one place: calls booked from the last call (call back, promise to pay, promise to purchase, no response, grievance…) and shops that have not ordered for their set number of days.</p>
           <BusinessScopeNote subject="shops and calls" />
         </div>
-        {canSet && <button className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 shrink-0" onClick={() => setBulk({ grade: "all", days: 10, only_empty: true, off: false })}>Set follow-ups</button>}
+        <div className="flex flex-wrap gap-2 shrink-0">
+          <button className="vw-btn-primary h-10 px-4 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5" onClick={() => { setPicked(null); setPicking(true); }}><Plus size={15} />New follow-up</button>
+          {s?.can_new_party && <Link to="/customer-onboard" className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"><Plus size={15} />New party</Link>}
+          {canSet && <button className="h-10 px-4 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50" onClick={() => setBulk({ grade: "all", days: 10, only_empty: true, off: false })}>Set follow-ups</button>}
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 mb-4">
-        {[["To call now", s?.to_call, "text-rose-600"], ["Booked · next 14 days", s?.booked_14, "text-slate-900"], ["Promises to pay broken", s?.ptp_broken, "text-rose-600"], ["Open grievances", s?.open_grievances, "text-amber-600"], ["Calls logged · 7 days", s?.calls_7d, "text-emerald-700"]].map(([l, v, c]) => (
-          <div key={l} className="vw-card px-3.5 py-3"><div className="text-[11px] text-slate-500">{l}</div><div className={`text-[20px] font-bold ${c}`}>{v ?? "—"}</div></div>
+      <div className="vw-card px-3.5 py-3 mb-4 space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <input value={qLive} onChange={(e) => setQLive(e.target.value)} placeholder="Party name (start of a word)" className="w-full sm:w-60 h-9 px-3 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:border-blue-500" />
+          <span className="text-[12px] text-slate-500">Created</span>
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 overflow-hidden">
+            {CREATED.map(([k, l]) => <button key={k} onClick={() => setFilter({ c: k })} className={`h-8 px-2.5 text-[12px] font-semibold ${F.c === k ? "bg-blue-600 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`}>{l}</button>)}
+          </div>
+          {F.c === "range" && (
+            <span className="inline-flex items-center gap-1.5">
+              <DateInput value={F.ca} onChange={(v) => setFilter({ ca: v })} className="w-[150px]" ariaLabel="Created from" />
+              <span className="text-[12px]">to</span>
+              <DateInput value={F.cb} onChange={(v) => setFilter({ cb: v })} className="w-[150px]" ariaLabel="Created to" />
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[12px] text-slate-500">Scheduled from</span>
+          <DateInput value={F.sa} onChange={(v) => setFilter({ sa: v })} className="w-[150px]" ariaLabel="Scheduled from" />
+          <span className="text-[12px]">to</span>
+          <DateInput value={F.sb} onChange={(v) => setFilter({ sb: v })} className="w-[150px]" ariaLabel="Scheduled to" />
+          <select value={F.o} onChange={(e) => setFilter({ o: e.target.value })} className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px]">
+            <option value="">Every outcome</option>
+            {(s?.outcomes || []).map((o) => <option key={o.key} value={o.key}>{o.label}{o.off ? " (off)" : ""}</option>)}
+          </select>
+          {filterOn(F) && (
+            <>
+              <button className={btn} onClick={clearFilters}>Clear filters</button>
+              {s?.filtered && <span className="text-[12px] text-blue-700">Filtered: {s.filtered}</span>}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5 mb-4">
+        {[["due", "To call now", s?.to_call, "text-rose-600"], ["up", "Booked · next 14 days", s?.booked_14, "text-slate-900"], ["ptp", "Promises to pay broken", s?.ptp_broken, "text-rose-600"], ["griev", "Open grievances", s?.open_grievances, "text-amber-600"], ["log", "Calls logged · 7 days", s?.calls_7d, "text-emerald-700"], ["pur", "Promises to purchase", s?.purchase, "text-slate-900", s ? `${s.purchase_pending} pending ›` : ""]].map(([k, l, v, c, sub]) => (
+          <button key={l} onClick={() => pickTab(k)} className={`vw-card px-3.5 py-3 text-left ${tab === k ? "ring-2 ring-blue-500" : ""}`}><div className="text-[11px] text-slate-500">{l}</div><div className={`text-[20px] font-bold ${c}`}>{v ?? "—"}</div>{sub && <div className="text-[11px] text-slate-500">{sub}</div>}</button>
         ))}
       </div>
 
@@ -278,17 +359,32 @@ export function Followups() {
             );
           })}
         </div>
-        <form onSubmit={(e) => { e.preventDefault(); load(tab, q, 1); }} className="relative sm:w-64">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search shop, city, phone…" className="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-lg text-[12px] sm:text-[13px] focus:outline-none focus:border-blue-500" />
-        </form>
       </div>
 
       <div className="vw-card overflow-hidden" style={{ padding: 0 }}>
         {loading && !data ? <div className="py-10 text-center text-slate-400"><Loader2 className="inline animate-spin mr-2" size={16} />Loading…</div> : <div className="overflow-x-auto">{body}</div>}
       </div>
 
-      {calling && <CallWindow customerId={calling} onClose={() => setCalling(null)} onSaved={() => load(tab, q, 1)} />}
+      {calling && <CallWindow customerId={calling.id} initial={calling.initial || null} onClose={() => setCalling(null)} onSaved={() => reload()} />}
+
+      {picking && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100">
+              <div><h3 className="font-bold text-slate-900">New follow-up</h3><p className="text-[12px] text-slate-500 mt-0.5">Choose the party, then log what was said and the next date. Today’s date is saved automatically.</p></div>
+              <button onClick={() => setPicking(false)} className="text-slate-400 hover:text-slate-700" aria-label="Close"><X size={18} /></button>
+            </div>
+            <div className="px-5 py-4 space-y-2 min-h-[120px]">
+              <label className="block text-[12px] font-semibold text-slate-700">Party *</label>
+              <CustomerPicker value={picked} onChange={setPicked} params={{ kind: "direct" }} placeholder="Type the party name" autoFocus />
+            </div>
+            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/70">
+              <button className={btn} onClick={() => setPicking(false)}>Cancel</button>
+              <button disabled={!picked} className="vw-btn-primary h-8 px-4 text-[12px] font-semibold rounded-lg disabled:opacity-60" onClick={() => { setCalling({ id: picked._id, initial: "callback" }); setPicking(false); }}>Next</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {resolving && (
         <Modal title="Resolve the grievance" sub={`${resolving.shop.name} · ${resolving.call.reason}: ${resolving.call.note}`} onClose={() => setResolving(null)}

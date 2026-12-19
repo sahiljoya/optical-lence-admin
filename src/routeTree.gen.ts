@@ -22,13 +22,20 @@ import { Route as AdminCustomerOnboardRouteImport } from './routes/_admin.custom
 import { Route as AdminCustomersRouteImport } from './routes/_admin.customers'
 import { Route as AdminDevicesRouteImport } from './routes/_admin.devices'
 import { Route as AdminDispatchRouteImport } from './routes/_admin.dispatch'
+import { Route as AdminDisputedOrdersRouteImport } from './routes/_admin.disputed-orders'
 import { Route as AdminFindMyLensRouteImport } from './routes/_admin.find-my-lens'
 import { Route as AdminFollowupsRouteImport } from './routes/_admin.followups'
+import { Route as AdminHashtagsRouteImport } from './routes/_admin.hashtags'
 import { Route as AdminLogsRouteImport } from './routes/_admin.logs'
 import { Route as AdminMediaRouteImport } from './routes/_admin.media'
+import { Route as AdminNotesRouteImport } from './routes/_admin.notes'
 import { Route as AdminOrdersRouteImport } from './routes/_admin.orders'
+import { Route as AdminPaymentRemindersRouteImport } from './routes/_admin.payment-reminders'
 import { Route as AdminPendingAccountsRouteImport } from './routes/_admin.pending-accounts'
 import { Route as AdminPickListRouteImport } from './routes/_admin.pick-list'
+import { Route as AdminPowerChargeRouteImport } from './routes/_admin.power-charge'
+import { Route as AdminPowerChartGeneratorRouteImport } from './routes/_admin.power-chart-generator'
+import { Route as AdminPriceConfirmationsRouteImport } from './routes/_admin.price-confirmations'
 import { Route as AdminPriceListsRouteImport } from './routes/_admin.price-lists'
 import { Route as AdminProductsRouteImport } from './routes/_admin.products'
 import { Route as AdminReplenishmentRouteImport } from './routes/_admin.replenishment'
@@ -40,8 +47,18 @@ import { Route as AdminSettingsRouteImport } from './routes/_admin.settings'
 import { Route as AdminShopRequestsRouteImport } from './routes/_admin.shop-requests'
 import { Route as AdminSupportRouteImport } from './routes/_admin.support'
 import { Route as AdminTasksRouteImport } from './routes/_admin.tasks'
+import { Route as AdminTeamOverviewRouteImport } from './routes/_admin.team-overview'
 import { Route as AdminCustomerIdRouteImport } from './routes/_admin.customer.$id'
 import { Route as AdminDashboardKindRouteImport } from './routes/_admin.dashboard.$kind'
+import { Route as AdminInventoryIndexRouteImport } from './routes/_admin.inventory.index'
+import { Route as AdminInventoryLocationsRouteImport } from './routes/_admin.inventory.locations'
+import { Route as AdminInventoryMovementsRouteImport } from './routes/_admin.inventory.movements'
+import { Route as AdminInventoryPlacementsRouteImport } from './routes/_admin.inventory.placements'
+import { Route as AdminInventoryRackBuilderRouteImport } from './routes/_admin.inventory.rack-builder'
+import { Route as AdminInventoryRackMastersRouteImport } from './routes/_admin.inventory.rack-masters'
+import { Route as AdminInventoryRacksRouteImport } from './routes/_admin.inventory.racks'
+import { Route as AdminInventoryRunningRouteImport } from './routes/_admin.inventory.running'
+import { Route as AdminInventoryStockKindsRouteImport } from './routes/_admin.inventory.stock-kinds'
 import { Route as AdminOrdersIdRouteImport } from './routes/_admin.orders_.$id'
 import { Route as AdminOrdersNewRouteImport } from './routes/_admin.orders_.new'
 import { Route as AdminProductsIdRouteImport } from './routes/_admin.products_.$id'
@@ -127,6 +144,11 @@ const AdminDispatchRoute = AdminDispatchRouteImport.update({
   path: '/dispatch',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminDisputedOrdersRoute = AdminDisputedOrdersRouteImport.update({
+  id: '/disputed-orders',
+  path: '/disputed-orders',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminFindMyLensRoute = AdminFindMyLensRouteImport.update({
   id: '/find-my-lens',
   path: '/find-my-lens',
@@ -135,6 +157,11 @@ const AdminFindMyLensRoute = AdminFindMyLensRouteImport.update({
 const AdminFollowupsRoute = AdminFollowupsRouteImport.update({
   id: '/followups',
   path: '/followups',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminHashtagsRoute = AdminHashtagsRouteImport.update({
+  id: '/hashtags',
+  path: '/hashtags',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminLogsRoute = AdminLogsRouteImport.update({
@@ -147,9 +174,19 @@ const AdminMediaRoute = AdminMediaRouteImport.update({
   path: '/media',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminNotesRoute = AdminNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminOrdersRoute = AdminOrdersRouteImport.update({
   id: '/orders',
   path: '/orders',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPaymentRemindersRoute = AdminPaymentRemindersRouteImport.update({
+  id: '/payment-reminders',
+  path: '/payment-reminders',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminPendingAccountsRoute = AdminPendingAccountsRouteImport.update({
@@ -160,6 +197,22 @@ const AdminPendingAccountsRoute = AdminPendingAccountsRouteImport.update({
 const AdminPickListRoute = AdminPickListRouteImport.update({
   id: '/pick-list',
   path: '/pick-list',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPowerChargeRoute = AdminPowerChargeRouteImport.update({
+  id: '/power-charge',
+  path: '/power-charge',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminPowerChartGeneratorRoute =
+  AdminPowerChartGeneratorRouteImport.update({
+    id: '/power-chart-generator',
+    path: '/power-chart-generator',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminPriceConfirmationsRoute = AdminPriceConfirmationsRouteImport.update({
+  id: '/price-confirmations',
+  path: '/price-confirmations',
   getParentRoute: () => AdminRoute,
 } as any)
 const AdminPriceListsRoute = AdminPriceListsRouteImport.update({
@@ -217,6 +270,11 @@ const AdminTasksRoute = AdminTasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminTeamOverviewRoute = AdminTeamOverviewRouteImport.update({
+  id: '/team-overview',
+  path: '/team-overview',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminCustomerIdRoute = AdminCustomerIdRouteImport.update({
   id: '/customer/$id',
   path: '/customer/$id',
@@ -227,6 +285,55 @@ const AdminDashboardKindRoute = AdminDashboardKindRouteImport.update({
   path: '/dashboard/$kind',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminInventoryIndexRoute = AdminInventoryIndexRouteImport.update({
+  id: '/inventory/',
+  path: '/inventory/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminInventoryLocationsRoute = AdminInventoryLocationsRouteImport.update({
+  id: '/inventory/locations',
+  path: '/inventory/locations',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminInventoryMovementsRoute = AdminInventoryMovementsRouteImport.update({
+  id: '/inventory/movements',
+  path: '/inventory/movements',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminInventoryPlacementsRoute =
+  AdminInventoryPlacementsRouteImport.update({
+    id: '/inventory/placements',
+    path: '/inventory/placements',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminInventoryRackBuilderRoute =
+  AdminInventoryRackBuilderRouteImport.update({
+    id: '/inventory/rack-builder',
+    path: '/inventory/rack-builder',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminInventoryRackMastersRoute =
+  AdminInventoryRackMastersRouteImport.update({
+    id: '/inventory/rack-masters',
+    path: '/inventory/rack-masters',
+    getParentRoute: () => AdminRoute,
+  } as any)
+const AdminInventoryRacksRoute = AdminInventoryRacksRouteImport.update({
+  id: '/inventory/racks',
+  path: '/inventory/racks',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminInventoryRunningRoute = AdminInventoryRunningRouteImport.update({
+  id: '/inventory/running',
+  path: '/inventory/running',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminInventoryStockKindsRoute =
+  AdminInventoryStockKindsRouteImport.update({
+    id: '/inventory/stock-kinds',
+    path: '/inventory/stock-kinds',
+    getParentRoute: () => AdminRoute,
+  } as any)
 const AdminOrdersIdRoute = AdminOrdersIdRouteImport.update({
   id: '/orders_/$id',
   path: '/orders/$id',
@@ -345,13 +452,20 @@ export interface FileRoutesByFullPath {
   '/customers': typeof AdminCustomersRoute
   '/devices': typeof AdminDevicesRoute
   '/dispatch': typeof AdminDispatchRoute
+  '/disputed-orders': typeof AdminDisputedOrdersRoute
   '/find-my-lens': typeof AdminFindMyLensRoute
   '/followups': typeof AdminFollowupsRoute
+  '/hashtags': typeof AdminHashtagsRoute
   '/logs': typeof AdminLogsRoute
   '/media': typeof AdminMediaRoute
+  '/notes': typeof AdminNotesRoute
   '/orders': typeof AdminOrdersRoute
+  '/payment-reminders': typeof AdminPaymentRemindersRoute
   '/pending-accounts': typeof AdminPendingAccountsRoute
   '/pick-list': typeof AdminPickListRoute
+  '/power-charge': typeof AdminPowerChargeRoute
+  '/power-chart-generator': typeof AdminPowerChartGeneratorRoute
+  '/price-confirmations': typeof AdminPriceConfirmationsRoute
   '/price-lists': typeof AdminPriceListsRoute
   '/products': typeof AdminProductsRoute
   '/replenishment': typeof AdminReplenishmentRoute
@@ -363,8 +477,17 @@ export interface FileRoutesByFullPath {
   '/shop-requests': typeof AdminShopRequestsRoute
   '/support': typeof AdminSupportRoute
   '/tasks': typeof AdminTasksRoute
+  '/team-overview': typeof AdminTeamOverviewRoute
   '/customer/$id': typeof AdminCustomerIdRoute
   '/dashboard/$kind': typeof AdminDashboardKindRoute
+  '/inventory/locations': typeof AdminInventoryLocationsRoute
+  '/inventory/movements': typeof AdminInventoryMovementsRoute
+  '/inventory/placements': typeof AdminInventoryPlacementsRoute
+  '/inventory/rack-builder': typeof AdminInventoryRackBuilderRoute
+  '/inventory/rack-masters': typeof AdminInventoryRackMastersRoute
+  '/inventory/racks': typeof AdminInventoryRacksRoute
+  '/inventory/running': typeof AdminInventoryRunningRoute
+  '/inventory/stock-kinds': typeof AdminInventoryStockKindsRoute
   '/orders/$id': typeof AdminOrdersIdRoute
   '/orders/new': typeof AdminOrdersNewRoute
   '/products/$id': typeof AdminProductsIdRoute
@@ -373,6 +496,7 @@ export interface FileRoutesByFullPath {
   '/purchasing/power-ranges': typeof AdminPurchasingPowerRangesRoute
   '/purchasing/suppliers': typeof AdminPurchasingSuppliersRoute
   '/reports/$customerId': typeof AdminReportsCustomerIdRoute
+  '/inventory/': typeof AdminInventoryIndexRoute
   '/purchasing/': typeof AdminPurchasingIndexRoute
   '/reports/': typeof AdminReportsIndexRoute
   '/products/$id/edit': typeof AdminProductsIdEditRoute
@@ -397,13 +521,20 @@ export interface FileRoutesByTo {
   '/customers': typeof AdminCustomersRoute
   '/devices': typeof AdminDevicesRoute
   '/dispatch': typeof AdminDispatchRoute
+  '/disputed-orders': typeof AdminDisputedOrdersRoute
   '/find-my-lens': typeof AdminFindMyLensRoute
   '/followups': typeof AdminFollowupsRoute
+  '/hashtags': typeof AdminHashtagsRoute
   '/logs': typeof AdminLogsRoute
   '/media': typeof AdminMediaRoute
+  '/notes': typeof AdminNotesRoute
   '/orders': typeof AdminOrdersRoute
+  '/payment-reminders': typeof AdminPaymentRemindersRoute
   '/pending-accounts': typeof AdminPendingAccountsRoute
   '/pick-list': typeof AdminPickListRoute
+  '/power-charge': typeof AdminPowerChargeRoute
+  '/power-chart-generator': typeof AdminPowerChartGeneratorRoute
+  '/price-confirmations': typeof AdminPriceConfirmationsRoute
   '/price-lists': typeof AdminPriceListsRoute
   '/products': typeof AdminProductsRoute
   '/replenishment': typeof AdminReplenishmentRoute
@@ -415,9 +546,18 @@ export interface FileRoutesByTo {
   '/shop-requests': typeof AdminShopRequestsRoute
   '/support': typeof AdminSupportRoute
   '/tasks': typeof AdminTasksRoute
+  '/team-overview': typeof AdminTeamOverviewRoute
   '/': typeof AdminIndexRoute
   '/customer/$id': typeof AdminCustomerIdRoute
   '/dashboard/$kind': typeof AdminDashboardKindRoute
+  '/inventory/locations': typeof AdminInventoryLocationsRoute
+  '/inventory/movements': typeof AdminInventoryMovementsRoute
+  '/inventory/placements': typeof AdminInventoryPlacementsRoute
+  '/inventory/rack-builder': typeof AdminInventoryRackBuilderRoute
+  '/inventory/rack-masters': typeof AdminInventoryRackMastersRoute
+  '/inventory/racks': typeof AdminInventoryRacksRoute
+  '/inventory/running': typeof AdminInventoryRunningRoute
+  '/inventory/stock-kinds': typeof AdminInventoryStockKindsRoute
   '/orders/$id': typeof AdminOrdersIdRoute
   '/orders/new': typeof AdminOrdersNewRoute
   '/products/$id': typeof AdminProductsIdRoute
@@ -426,6 +566,7 @@ export interface FileRoutesByTo {
   '/purchasing/power-ranges': typeof AdminPurchasingPowerRangesRoute
   '/purchasing/suppliers': typeof AdminPurchasingSuppliersRoute
   '/reports/$customerId': typeof AdminReportsCustomerIdRoute
+  '/inventory': typeof AdminInventoryIndexRoute
   '/purchasing': typeof AdminPurchasingIndexRoute
   '/reports': typeof AdminReportsIndexRoute
   '/products/$id/edit': typeof AdminProductsIdEditRoute
@@ -452,13 +593,20 @@ export interface FileRoutesById {
   '/_admin/customers': typeof AdminCustomersRoute
   '/_admin/devices': typeof AdminDevicesRoute
   '/_admin/dispatch': typeof AdminDispatchRoute
+  '/_admin/disputed-orders': typeof AdminDisputedOrdersRoute
   '/_admin/find-my-lens': typeof AdminFindMyLensRoute
   '/_admin/followups': typeof AdminFollowupsRoute
+  '/_admin/hashtags': typeof AdminHashtagsRoute
   '/_admin/logs': typeof AdminLogsRoute
   '/_admin/media': typeof AdminMediaRoute
+  '/_admin/notes': typeof AdminNotesRoute
   '/_admin/orders': typeof AdminOrdersRoute
+  '/_admin/payment-reminders': typeof AdminPaymentRemindersRoute
   '/_admin/pending-accounts': typeof AdminPendingAccountsRoute
   '/_admin/pick-list': typeof AdminPickListRoute
+  '/_admin/power-charge': typeof AdminPowerChargeRoute
+  '/_admin/power-chart-generator': typeof AdminPowerChartGeneratorRoute
+  '/_admin/price-confirmations': typeof AdminPriceConfirmationsRoute
   '/_admin/price-lists': typeof AdminPriceListsRoute
   '/_admin/products': typeof AdminProductsRoute
   '/_admin/replenishment': typeof AdminReplenishmentRoute
@@ -470,9 +618,18 @@ export interface FileRoutesById {
   '/_admin/shop-requests': typeof AdminShopRequestsRoute
   '/_admin/support': typeof AdminSupportRoute
   '/_admin/tasks': typeof AdminTasksRoute
+  '/_admin/team-overview': typeof AdminTeamOverviewRoute
   '/_admin/': typeof AdminIndexRoute
   '/_admin/customer/$id': typeof AdminCustomerIdRoute
   '/_admin/dashboard/$kind': typeof AdminDashboardKindRoute
+  '/_admin/inventory/locations': typeof AdminInventoryLocationsRoute
+  '/_admin/inventory/movements': typeof AdminInventoryMovementsRoute
+  '/_admin/inventory/placements': typeof AdminInventoryPlacementsRoute
+  '/_admin/inventory/rack-builder': typeof AdminInventoryRackBuilderRoute
+  '/_admin/inventory/rack-masters': typeof AdminInventoryRackMastersRoute
+  '/_admin/inventory/racks': typeof AdminInventoryRacksRoute
+  '/_admin/inventory/running': typeof AdminInventoryRunningRoute
+  '/_admin/inventory/stock-kinds': typeof AdminInventoryStockKindsRoute
   '/_admin/orders_/$id': typeof AdminOrdersIdRoute
   '/_admin/orders_/new': typeof AdminOrdersNewRoute
   '/_admin/products_/$id': typeof AdminProductsIdRoute
@@ -481,6 +638,7 @@ export interface FileRoutesById {
   '/_admin/purchasing/power-ranges': typeof AdminPurchasingPowerRangesRoute
   '/_admin/purchasing/suppliers': typeof AdminPurchasingSuppliersRoute
   '/_admin/reports/$customerId': typeof AdminReportsCustomerIdRoute
+  '/_admin/inventory/': typeof AdminInventoryIndexRoute
   '/_admin/purchasing/': typeof AdminPurchasingIndexRoute
   '/_admin/reports/': typeof AdminReportsIndexRoute
   '/_admin/products_/$id_/edit': typeof AdminProductsIdEditRoute
@@ -508,13 +666,20 @@ export interface FileRouteTypes {
     | '/customers'
     | '/devices'
     | '/dispatch'
+    | '/disputed-orders'
     | '/find-my-lens'
     | '/followups'
+    | '/hashtags'
     | '/logs'
     | '/media'
+    | '/notes'
     | '/orders'
+    | '/payment-reminders'
     | '/pending-accounts'
     | '/pick-list'
+    | '/power-charge'
+    | '/power-chart-generator'
+    | '/price-confirmations'
     | '/price-lists'
     | '/products'
     | '/replenishment'
@@ -526,8 +691,17 @@ export interface FileRouteTypes {
     | '/shop-requests'
     | '/support'
     | '/tasks'
+    | '/team-overview'
     | '/customer/$id'
     | '/dashboard/$kind'
+    | '/inventory/locations'
+    | '/inventory/movements'
+    | '/inventory/placements'
+    | '/inventory/rack-builder'
+    | '/inventory/rack-masters'
+    | '/inventory/racks'
+    | '/inventory/running'
+    | '/inventory/stock-kinds'
     | '/orders/$id'
     | '/orders/new'
     | '/products/$id'
@@ -536,6 +710,7 @@ export interface FileRouteTypes {
     | '/purchasing/power-ranges'
     | '/purchasing/suppliers'
     | '/reports/$customerId'
+    | '/inventory/'
     | '/purchasing/'
     | '/reports/'
     | '/products/$id/edit'
@@ -560,13 +735,20 @@ export interface FileRouteTypes {
     | '/customers'
     | '/devices'
     | '/dispatch'
+    | '/disputed-orders'
     | '/find-my-lens'
     | '/followups'
+    | '/hashtags'
     | '/logs'
     | '/media'
+    | '/notes'
     | '/orders'
+    | '/payment-reminders'
     | '/pending-accounts'
     | '/pick-list'
+    | '/power-charge'
+    | '/power-chart-generator'
+    | '/price-confirmations'
     | '/price-lists'
     | '/products'
     | '/replenishment'
@@ -578,9 +760,18 @@ export interface FileRouteTypes {
     | '/shop-requests'
     | '/support'
     | '/tasks'
+    | '/team-overview'
     | '/'
     | '/customer/$id'
     | '/dashboard/$kind'
+    | '/inventory/locations'
+    | '/inventory/movements'
+    | '/inventory/placements'
+    | '/inventory/rack-builder'
+    | '/inventory/rack-masters'
+    | '/inventory/racks'
+    | '/inventory/running'
+    | '/inventory/stock-kinds'
     | '/orders/$id'
     | '/orders/new'
     | '/products/$id'
@@ -589,6 +780,7 @@ export interface FileRouteTypes {
     | '/purchasing/power-ranges'
     | '/purchasing/suppliers'
     | '/reports/$customerId'
+    | '/inventory'
     | '/purchasing'
     | '/reports'
     | '/products/$id/edit'
@@ -614,13 +806,20 @@ export interface FileRouteTypes {
     | '/_admin/customers'
     | '/_admin/devices'
     | '/_admin/dispatch'
+    | '/_admin/disputed-orders'
     | '/_admin/find-my-lens'
     | '/_admin/followups'
+    | '/_admin/hashtags'
     | '/_admin/logs'
     | '/_admin/media'
+    | '/_admin/notes'
     | '/_admin/orders'
+    | '/_admin/payment-reminders'
     | '/_admin/pending-accounts'
     | '/_admin/pick-list'
+    | '/_admin/power-charge'
+    | '/_admin/power-chart-generator'
+    | '/_admin/price-confirmations'
     | '/_admin/price-lists'
     | '/_admin/products'
     | '/_admin/replenishment'
@@ -632,9 +831,18 @@ export interface FileRouteTypes {
     | '/_admin/shop-requests'
     | '/_admin/support'
     | '/_admin/tasks'
+    | '/_admin/team-overview'
     | '/_admin/'
     | '/_admin/customer/$id'
     | '/_admin/dashboard/$kind'
+    | '/_admin/inventory/locations'
+    | '/_admin/inventory/movements'
+    | '/_admin/inventory/placements'
+    | '/_admin/inventory/rack-builder'
+    | '/_admin/inventory/rack-masters'
+    | '/_admin/inventory/racks'
+    | '/_admin/inventory/running'
+    | '/_admin/inventory/stock-kinds'
     | '/_admin/orders_/$id'
     | '/_admin/orders_/new'
     | '/_admin/products_/$id'
@@ -643,6 +851,7 @@ export interface FileRouteTypes {
     | '/_admin/purchasing/power-ranges'
     | '/_admin/purchasing/suppliers'
     | '/_admin/reports/$customerId'
+    | '/_admin/inventory/'
     | '/_admin/purchasing/'
     | '/_admin/reports/'
     | '/_admin/products_/$id_/edit'
@@ -754,6 +963,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminDispatchRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/disputed-orders': {
+      id: '/_admin/disputed-orders'
+      path: '/disputed-orders'
+      fullPath: '/disputed-orders'
+      preLoaderRoute: typeof AdminDisputedOrdersRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/find-my-lens': {
       id: '/_admin/find-my-lens'
       path: '/find-my-lens'
@@ -766,6 +982,13 @@ declare module '@tanstack/react-router' {
       path: '/followups'
       fullPath: '/followups'
       preLoaderRoute: typeof AdminFollowupsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/hashtags': {
+      id: '/_admin/hashtags'
+      path: '/hashtags'
+      fullPath: '/hashtags'
+      preLoaderRoute: typeof AdminHashtagsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/logs': {
@@ -782,11 +1005,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMediaRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/notes': {
+      id: '/_admin/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof AdminNotesRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/orders': {
       id: '/_admin/orders'
       path: '/orders'
       fullPath: '/orders'
       preLoaderRoute: typeof AdminOrdersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/payment-reminders': {
+      id: '/_admin/payment-reminders'
+      path: '/payment-reminders'
+      fullPath: '/payment-reminders'
+      preLoaderRoute: typeof AdminPaymentRemindersRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/pending-accounts': {
@@ -801,6 +1038,27 @@ declare module '@tanstack/react-router' {
       path: '/pick-list'
       fullPath: '/pick-list'
       preLoaderRoute: typeof AdminPickListRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/power-charge': {
+      id: '/_admin/power-charge'
+      path: '/power-charge'
+      fullPath: '/power-charge'
+      preLoaderRoute: typeof AdminPowerChargeRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/power-chart-generator': {
+      id: '/_admin/power-chart-generator'
+      path: '/power-chart-generator'
+      fullPath: '/power-chart-generator'
+      preLoaderRoute: typeof AdminPowerChartGeneratorRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/price-confirmations': {
+      id: '/_admin/price-confirmations'
+      path: '/price-confirmations'
+      fullPath: '/price-confirmations'
+      preLoaderRoute: typeof AdminPriceConfirmationsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/price-lists': {
@@ -880,6 +1138,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminTasksRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/_admin/team-overview': {
+      id: '/_admin/team-overview'
+      path: '/team-overview'
+      fullPath: '/team-overview'
+      preLoaderRoute: typeof AdminTeamOverviewRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/_admin/customer/$id': {
       id: '/_admin/customer/$id'
       path: '/customer/$id'
@@ -892,6 +1157,69 @@ declare module '@tanstack/react-router' {
       path: '/dashboard/$kind'
       fullPath: '/dashboard/$kind'
       preLoaderRoute: typeof AdminDashboardKindRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/': {
+      id: '/_admin/inventory/'
+      path: '/inventory'
+      fullPath: '/inventory/'
+      preLoaderRoute: typeof AdminInventoryIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/locations': {
+      id: '/_admin/inventory/locations'
+      path: '/inventory/locations'
+      fullPath: '/inventory/locations'
+      preLoaderRoute: typeof AdminInventoryLocationsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/movements': {
+      id: '/_admin/inventory/movements'
+      path: '/inventory/movements'
+      fullPath: '/inventory/movements'
+      preLoaderRoute: typeof AdminInventoryMovementsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/placements': {
+      id: '/_admin/inventory/placements'
+      path: '/inventory/placements'
+      fullPath: '/inventory/placements'
+      preLoaderRoute: typeof AdminInventoryPlacementsRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/rack-builder': {
+      id: '/_admin/inventory/rack-builder'
+      path: '/inventory/rack-builder'
+      fullPath: '/inventory/rack-builder'
+      preLoaderRoute: typeof AdminInventoryRackBuilderRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/rack-masters': {
+      id: '/_admin/inventory/rack-masters'
+      path: '/inventory/rack-masters'
+      fullPath: '/inventory/rack-masters'
+      preLoaderRoute: typeof AdminInventoryRackMastersRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/racks': {
+      id: '/_admin/inventory/racks'
+      path: '/inventory/racks'
+      fullPath: '/inventory/racks'
+      preLoaderRoute: typeof AdminInventoryRacksRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/running': {
+      id: '/_admin/inventory/running'
+      path: '/inventory/running'
+      fullPath: '/inventory/running'
+      preLoaderRoute: typeof AdminInventoryRunningRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/_admin/inventory/stock-kinds': {
+      id: '/_admin/inventory/stock-kinds'
+      path: '/inventory/stock-kinds'
+      fullPath: '/inventory/stock-kinds'
+      preLoaderRoute: typeof AdminInventoryStockKindsRouteImport
       parentRoute: typeof AdminRoute
     }
     '/_admin/orders_/$id': {
@@ -1041,13 +1369,20 @@ interface AdminRouteChildren {
   AdminCustomersRoute: typeof AdminCustomersRoute
   AdminDevicesRoute: typeof AdminDevicesRoute
   AdminDispatchRoute: typeof AdminDispatchRoute
+  AdminDisputedOrdersRoute: typeof AdminDisputedOrdersRoute
   AdminFindMyLensRoute: typeof AdminFindMyLensRoute
   AdminFollowupsRoute: typeof AdminFollowupsRoute
+  AdminHashtagsRoute: typeof AdminHashtagsRoute
   AdminLogsRoute: typeof AdminLogsRoute
   AdminMediaRoute: typeof AdminMediaRoute
+  AdminNotesRoute: typeof AdminNotesRoute
   AdminOrdersRoute: typeof AdminOrdersRoute
+  AdminPaymentRemindersRoute: typeof AdminPaymentRemindersRoute
   AdminPendingAccountsRoute: typeof AdminPendingAccountsRoute
   AdminPickListRoute: typeof AdminPickListRoute
+  AdminPowerChargeRoute: typeof AdminPowerChargeRoute
+  AdminPowerChartGeneratorRoute: typeof AdminPowerChartGeneratorRoute
+  AdminPriceConfirmationsRoute: typeof AdminPriceConfirmationsRoute
   AdminPriceListsRoute: typeof AdminPriceListsRoute
   AdminProductsRoute: typeof AdminProductsRoute
   AdminReplenishmentRoute: typeof AdminReplenishmentRoute
@@ -1059,9 +1394,18 @@ interface AdminRouteChildren {
   AdminShopRequestsRoute: typeof AdminShopRequestsRoute
   AdminSupportRoute: typeof AdminSupportRoute
   AdminTasksRoute: typeof AdminTasksRoute
+  AdminTeamOverviewRoute: typeof AdminTeamOverviewRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminCustomerIdRoute: typeof AdminCustomerIdRoute
   AdminDashboardKindRoute: typeof AdminDashboardKindRoute
+  AdminInventoryLocationsRoute: typeof AdminInventoryLocationsRoute
+  AdminInventoryMovementsRoute: typeof AdminInventoryMovementsRoute
+  AdminInventoryPlacementsRoute: typeof AdminInventoryPlacementsRoute
+  AdminInventoryRackBuilderRoute: typeof AdminInventoryRackBuilderRoute
+  AdminInventoryRackMastersRoute: typeof AdminInventoryRackMastersRoute
+  AdminInventoryRacksRoute: typeof AdminInventoryRacksRoute
+  AdminInventoryRunningRoute: typeof AdminInventoryRunningRoute
+  AdminInventoryStockKindsRoute: typeof AdminInventoryStockKindsRoute
   AdminOrdersIdRoute: typeof AdminOrdersIdRoute
   AdminOrdersNewRoute: typeof AdminOrdersNewRoute
   AdminProductsIdRoute: typeof AdminProductsIdRoute
@@ -1070,6 +1414,7 @@ interface AdminRouteChildren {
   AdminPurchasingPowerRangesRoute: typeof AdminPurchasingPowerRangesRoute
   AdminPurchasingSuppliersRoute: typeof AdminPurchasingSuppliersRoute
   AdminReportsCustomerIdRoute: typeof AdminReportsCustomerIdRoute
+  AdminInventoryIndexRoute: typeof AdminInventoryIndexRoute
   AdminPurchasingIndexRoute: typeof AdminPurchasingIndexRoute
   AdminReportsIndexRoute: typeof AdminReportsIndexRoute
   AdminProductsIdEditRoute: typeof AdminProductsIdEditRoute
@@ -1094,13 +1439,20 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminCustomersRoute: AdminCustomersRoute,
   AdminDevicesRoute: AdminDevicesRoute,
   AdminDispatchRoute: AdminDispatchRoute,
+  AdminDisputedOrdersRoute: AdminDisputedOrdersRoute,
   AdminFindMyLensRoute: AdminFindMyLensRoute,
   AdminFollowupsRoute: AdminFollowupsRoute,
+  AdminHashtagsRoute: AdminHashtagsRoute,
   AdminLogsRoute: AdminLogsRoute,
   AdminMediaRoute: AdminMediaRoute,
+  AdminNotesRoute: AdminNotesRoute,
   AdminOrdersRoute: AdminOrdersRoute,
+  AdminPaymentRemindersRoute: AdminPaymentRemindersRoute,
   AdminPendingAccountsRoute: AdminPendingAccountsRoute,
   AdminPickListRoute: AdminPickListRoute,
+  AdminPowerChargeRoute: AdminPowerChargeRoute,
+  AdminPowerChartGeneratorRoute: AdminPowerChartGeneratorRoute,
+  AdminPriceConfirmationsRoute: AdminPriceConfirmationsRoute,
   AdminPriceListsRoute: AdminPriceListsRoute,
   AdminProductsRoute: AdminProductsRoute,
   AdminReplenishmentRoute: AdminReplenishmentRoute,
@@ -1112,9 +1464,18 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminShopRequestsRoute: AdminShopRequestsRoute,
   AdminSupportRoute: AdminSupportRoute,
   AdminTasksRoute: AdminTasksRoute,
+  AdminTeamOverviewRoute: AdminTeamOverviewRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminCustomerIdRoute: AdminCustomerIdRoute,
   AdminDashboardKindRoute: AdminDashboardKindRoute,
+  AdminInventoryLocationsRoute: AdminInventoryLocationsRoute,
+  AdminInventoryMovementsRoute: AdminInventoryMovementsRoute,
+  AdminInventoryPlacementsRoute: AdminInventoryPlacementsRoute,
+  AdminInventoryRackBuilderRoute: AdminInventoryRackBuilderRoute,
+  AdminInventoryRackMastersRoute: AdminInventoryRackMastersRoute,
+  AdminInventoryRacksRoute: AdminInventoryRacksRoute,
+  AdminInventoryRunningRoute: AdminInventoryRunningRoute,
+  AdminInventoryStockKindsRoute: AdminInventoryStockKindsRoute,
   AdminOrdersIdRoute: AdminOrdersIdRoute,
   AdminOrdersNewRoute: AdminOrdersNewRoute,
   AdminProductsIdRoute: AdminProductsIdRoute,
@@ -1123,6 +1484,7 @@ const AdminRouteChildren: AdminRouteChildren = {
   AdminPurchasingPowerRangesRoute: AdminPurchasingPowerRangesRoute,
   AdminPurchasingSuppliersRoute: AdminPurchasingSuppliersRoute,
   AdminReportsCustomerIdRoute: AdminReportsCustomerIdRoute,
+  AdminInventoryIndexRoute: AdminInventoryIndexRoute,
   AdminPurchasingIndexRoute: AdminPurchasingIndexRoute,
   AdminReportsIndexRoute: AdminReportsIndexRoute,
   AdminProductsIdEditRoute: AdminProductsIdEditRoute,

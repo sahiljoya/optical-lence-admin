@@ -1,6 +1,8 @@
 // The customer page overview (manual section 10): header with credit, a pinned shop bar, then
 // Performance, Sales analysis, Follow-up & relationship, Orders & activity and Buying history.
-// Data: GET /admin/customer/:id/overview. Staff without the money right see pieces, never amounts.
+// Data: GET /admin/customer/:id/overview. Staff without the money right see pairs, never amounts.
+// Quantities: the server sends pieces; the page shows pairs (manual 2.1, decision Q2.1 A: half a
+// pair = one lens), converted once when the data arrives (toPairs).
 // Waiting for their sections: customer groups (31.5), city-exclusive (14), the call window, promises
 // to pay and grievances (13), collections held and Send reminder (29).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +23,6 @@ import {
   Loader2,
   X,
   MessageSquare,
-  StickyNote,
   Search,
   PieChart as PieIcon,
 } from "lucide-react";
@@ -37,6 +38,7 @@ import { CardHead, Delta, OrderBadge } from "@/pages/dashboard/parts";
 import { TrendChart, BarsChart, Donut } from "@/pages/dashboard/components/Charts";
 import { ACCOUNT_STATUS_PILL } from "../Customers";
 import { PerfPanel, Seg } from "./PerfViews";
+import { AmPerformance } from "./AmPerf";
 import { BuyingHistory, timelineOf, TL_KIND } from "./BuyingHistory";
 import {
   DAY,
@@ -499,6 +501,17 @@ const PerSel = ({ value, onChange }) => (
   />
 );
 
+// Pieces → pairs, once, for every quantity of the page (orders, their lines, product-month cells).
+const toPairs = (d) => {
+  if (!d) return d;
+  const half = (n) => (Number(n) || 0) / 2;
+  return {
+    ...d,
+    orders: (d.orders || []).map((o) => ({ ...o, pieces: half(o.pieces), lines: (o.lines || []).map(([p, q, v]) => [p, half(q), v]) })),
+    productMonths: (d.productMonths || []).map((x) => ({ ...x, q: half(x.q) })),
+  };
+};
+
 export function CustomerOverview({
   id,
   reloadKey = 0,
@@ -528,7 +541,7 @@ export function CustomerOverview({
     customerService
       .getOverview(id)
       .then((r) => {
-        setData(r.data);
+        setData(toPairs(r.data));
         setError("");
       })
       .catch((e) => setError(e.message || "Could not load the customer page."));
@@ -603,7 +616,7 @@ export function CustomerOverview({
     if (view !== v)
       setTimeout(() => viewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
   };
-  const amount = (v) => (money ? inr(v) : `${num(v)} pcs`);
+  const amount = (v) => (money ? inr(v) : `${num(v)} pairs`);
   const short = money ? inrShort : num;
   const { ytd, ytdPrev, fy, lastO, lastS, prodFy, prodFyTotal } = calc;
   const call = () => {
@@ -617,29 +630,9 @@ export function CustomerOverview({
   };
   const user = currentUser();
   const canPush = ["admin", "account_manager", "sales"].includes(user?.role?.name);
+  // Manual 10.11: the account manager's page has no Create order, a Ledger button, and its own Performance.
+  const isAm = user?.role?.name === "account_manager";
   const canPay = money && !isSub && hasPermission(["VIEW_BILLING", "APPROVE_CREDIT_LIMIT"]);
-  // Follow-up days (manual 13.4): owners and account managers.
-  const canFollow = !isSub && hasPermission("EDIT_CUSTOMER");
-  const changeFollow = async () => {
-    const cur = calc.fu?.follow_days || "";
-    const v = window.prompt(
-      "Call this shop when it has not ordered for how many days? Leave empty for Off.",
-      String(cur),
-    );
-    if (v === null) return;
-    const days = v.trim() === "" ? null : Math.round(Number(v));
-    if (days !== null && !(days >= 1 && days <= 365)) {
-      notify.warning("Type days between 1 and 365, or leave it empty for Off.");
-      return;
-    }
-    try {
-      const r = await customerService.setFollowDays(c._id, days);
-      notify.success(r.message || "Saved");
-      load();
-    } catch (e) {
-      notify.error(e.message || "Could not save.");
-    }
-  };
 
   // Sales analysis
   const tKeys = lastMonths(keyOf(now), trendN);
@@ -675,26 +668,7 @@ export function CustomerOverview({
     dim: m.key === keyOf(now),
   }));
 
-  const saveNote = async () => {
-    if (!note.trim()) {
-      notify.warning("Write the note first.");
-      return;
-    }
-    setSavingNote(true);
-    try {
-      await customerService.createCustomerNote(c._id, { type: "Other", note: note.trim() });
-      setNote("");
-      notify.success("Note saved.");
-      await load();
-      onNotesChanged?.();
-    } catch (e) {
-      notify.error(e.message || "Could not save the note.");
-    } finally {
-      setSavingNote(false);
-    }
-  };
 
-  const nextCallDue = calc.nextCall && calc.nextCall < dayStart(now) + DAY;
   const btn =
     "h-10 px-3.5 rounded-lg border border-slate-200 bg-white text-[13px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer";
   const recent = timelineOf(data).slice(0, 6);
@@ -788,7 +762,7 @@ export function CustomerOverview({
             ))}
           </dl>
           <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-100">
-            {hasPermission("PLACE_ORDER") && (
+            {hasPermission("PLACE_ORDER") && !isAm && (
               <Link
                 to="/orders/new"
                 search={{ customer: String(c._id) }}
@@ -800,6 +774,11 @@ export function CustomerOverview({
             <button type="button" onClick={call} className={btn}>
               <Phone size={15} /> Call · log feedback
             </button>
+            {isAm && onOpenPanel && !isSub && (
+              <button type="button" onClick={() => onOpenPanel("ledger")} className={btn}>
+                <IndianRupee size={15} /> Ledger
+              </button>
+            )}
             {canPay && (
               <button type="button" onClick={() => setModal("pay")} className={btn}>
                 <IndianRupee size={15} /> Add payment
@@ -865,16 +844,16 @@ export function CustomerOverview({
               <span className="text-[14px] text-slate-700">Outstanding (billed)</span>
               <b className="text-[20px] text-slate-900">{inr(credit.outstanding)}</b>
             </div>
-            {credit.overdue_30 > 0 && (
+            {(credit.overdue ?? credit.overdue_30) > 0 && (
               <div
                 className="rounded-xl px-4 py-3 flex items-center justify-between"
                 style={{ background: "var(--p-overdue-bg)" }}
               >
                 <span className="text-[14px]" style={{ color: "var(--p-overdue)" }}>
-                  Overdue (over 30 days)
+                  Overdue (past the credit time{credit.credit_days != null ? `, ${credit.credit_days} days` : ""})
                 </span>
                 <b className="text-[20px]" style={{ color: "var(--p-overdue)" }}>
-                  {inr(credit.overdue_30)}
+                  {inr(credit.overdue ?? credit.overdue_30)}
                 </b>
               </div>
             )}
@@ -904,6 +883,9 @@ export function CustomerOverview({
         )}
       </div>
 
+      {isAm ? (
+        <AmPerformance c={c} />
+      ) : (
       <Section title="Performance" note="click a card for the detailed view">
         <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
           <PerfCard
@@ -941,8 +923,8 @@ export function CustomerOverview({
           <PerfCard
             tone="purple"
             icon={ShoppingBag}
-            title={money ? "Avg. order value" : "Pieces per order"}
-            value={money ? inr(ytd.aov) : num(Math.round(ytd.ppo))}
+            title={money ? "Avg. order value" : "Pairs per order"}
+            value={money ? inr(ytd.aov) : num(Math.round(ytd.ppo * 10) / 10)}
             open={view === "aov"}
             onClick={() => toggleView("aov")}
             sub={
@@ -1024,9 +1006,12 @@ export function CustomerOverview({
           )}
         </div>
       </Section>
+      )}
 
       <Section title="Sales analysis">
         <div className="grid gap-4 grid-cols-1 xl:grid-cols-3">
+          {/* The account manager sees the Sale & payment trend in Performance instead (10.11). */}
+          {!isAm && (
           <div className="vw-card p-4">
             <CardHead
               icon={BarChart3}
@@ -1050,21 +1035,22 @@ export function CustomerOverview({
                   value={trendM}
                   onChange={(e) => setTrendM(e.target.value)}
                   className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-[12px]"
-                  aria-label="Amount or pieces"
+                  aria-label="Amount or pairs"
                 >
                   <option value="v">Amount (₹)</option>
-                  <option value="q">Pieces</option>
+                  <option value="q">Pairs</option>
                 </select>
               )}
             </div>
             <TrendChart
               data={trend}
-              fmt={useV ? inr : (v) => `${num(v)} pcs`}
+              fmt={useV ? inr : (v) => `${num(v)} pairs`}
               short={useV ? inrShort : num}
               height={200}
             />
             <p className="text-[11px] text-slate-400">* this month so far.</p>
           </div>
+          )}
           <div className="vw-card p-4">
             <CardHead
               icon={PieIcon}
@@ -1088,7 +1074,7 @@ export function CustomerOverview({
             <Donut
               parts={parts}
               center={money ? inrShort(catTotal) : num(catTotal)}
-              sub={money ? "Total sales" : "Pieces"}
+              sub={money ? "Total sales" : "Pairs"}
             />
           </div>
           <div className="vw-card p-4">
@@ -1122,99 +1108,9 @@ export function CustomerOverview({
         </div>
       </Section>
 
-      <Section title="Follow-up & relationship" note="calls, what to sell and notes">
-        <div className={`grid gap-4 grid-cols-1 ${isSub ? "lg:grid-cols-2" : "xl:grid-cols-3"}`}>
-          {!isSub && (
-            <div className="vw-card p-4 flex flex-col gap-3">
-              <CardHead
-                icon={Phone}
-                tone="orange"
-                title="Follow-up"
-                right={
-                  <button
-                    type="button"
-                    onClick={call}
-                    className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-[12px] font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Phone size={13} /> Call
-                  </button>
-                }
-              />
-              {calc.nextCall ? (
-                <div
-                  className="rounded-xl px-3 py-2 text-[13px]"
-                  style={
-                    nextCallDue
-                      ? { background: "var(--p-overdue-bg)", color: "var(--p-overdue)" }
-                      : { background: "var(--p-pending-bg)", color: "var(--p-pending)" }
-                  }
-                >
-                  <b>
-                    Next call{" "}
-                    {nextCallDue
-                      ? calc.nextCall < dayStart(now)
-                        ? `was due ${dmy(calc.nextCall)}`
-                        : "due today"
-                      : dmy(calc.nextCall)}
-                    :
-                  </b>{" "}
-                  {calc.fu.why}
-                  {calc.fu.open?.note ? ` · “${calc.fu.open.note}”` : ""}
-                </div>
-              ) : (
-                <p className="text-[13px] text-slate-400">No call booked.</p>
-              )}
-              <dl className="text-[13px] divide-y divide-slate-100">
-                {[
-                  [
-                    "Last call",
-                    calc.fu?.last_call
-                      ? `${dm(calc.fu.last_call.at)} · ${calc.fu.last_call.outcome_label} · ${calc.fu.last_call.by}`
-                      : "No calls logged",
-                  ],
-                  [
-                    "Follow-up every",
-                    <span key="f">
-                      {calc.fu?.follow_days ? `${calc.fu.follow_days} days` : "Not set"}
-                      {canFollow && (
-                        <button
-                          type="button"
-                          onClick={changeFollow}
-                          className="ml-2 text-[12px] font-semibold text-blue-600 hover:underline"
-                        >
-                          Change
-                        </button>
-                      )}
-                    </span>,
-                  ],
-                  [
-                    "Promise to pay",
-                    calc.fu?.ptp ? `${calc.fu.ptp.state}: ${calc.fu.ptp.why}` : "None open",
-                  ],
-                  [
-                    "Open grievances",
-                    calc.fu?.open_grievances ? (
-                      <Link
-                        key="g"
-                        to="/followups"
-                        search={{ tab: "griev" }}
-                        className="text-rose-600 hover:underline"
-                      >
-                        {calc.fu.open_grievances}
-                      </Link>
-                    ) : (
-                      "None"
-                    ),
-                  ],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-3 py-1.5">
-                    <dt className="text-slate-500">{k}</dt>
-                    <dd className="font-semibold text-slate-800 text-right">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
+      {/* Release 1.18 (manual 10.4): Follow-up and Notes & remarks moved to the Interactions tab. */}
+      <Section title="What to sell">
+        <div className="grid gap-4 grid-cols-1">
           <div className="vw-card p-4 flex flex-col gap-3">
             <CardHead
               icon={Star}
@@ -1260,43 +1156,6 @@ export function CustomerOverview({
               </p>
             </div>
           </div>
-          <div className="vw-card p-4 flex flex-col gap-3">
-            <CardHead icon={StickyNote} tone="purple" title="Notes & remarks" />
-            <ul className="flex flex-col gap-2 flex-1">
-              {data.notes.slice(0, 5).map((n) => (
-                <li key={n._id} className="text-[13px] text-slate-700">
-                  <span className="break-words">{n.note}</span>
-                  <span className="block text-[11px] text-slate-400">
-                    {n.type} · {n.by || "—"} · {dm(n.at)}
-                  </span>
-                </li>
-              ))}
-              {data.notes.length === 0 && (
-                <li className="text-[13px] text-slate-400">No notes yet.</li>
-              )}
-            </ul>
-            <div className="flex gap-2">
-              <input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") saveNote();
-                }}
-                placeholder="Write a note…"
-                maxLength={1000}
-                className={inputCls}
-                aria-label="Write a note"
-              />
-              <button
-                type="button"
-                onClick={saveNote}
-                disabled={savingNote}
-                className="vw-btn-primary h-10 px-4 text-[13px] inline-flex items-center gap-1.5 disabled:opacity-60"
-              >
-                {savingNote && <Loader2 size={14} className="animate-spin" />} Save
-              </button>
-            </div>
-          </div>
         </div>
       </Section>
 
@@ -1338,7 +1197,7 @@ export function CustomerOverview({
                         </div>
                       </div>
                       <span className="text-[13px] font-semibold text-slate-700 tabular-nums">
-                        {money ? inr(o.value) : `${num(o.pieces)} pcs`}
+                        {money ? inr(o.value) : `${num(o.pieces)} pairs`}
                       </span>
                       <OrderBadge status={o.status} />
                     </Link>

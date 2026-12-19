@@ -29,6 +29,16 @@ export function requirePermission(permission, redirectTo = "/") {
   };
 }
 
+// The same guard for a rule that is more than one permission (lib/roles.js, e.g. canOpenInventory).
+export function requireAccess(allowed, redirectTo = "/") {
+  return () => {
+    if (typeof window === "undefined") return;
+    if (!allowed()) {
+      throw redirect({ to: redirectTo });
+    }
+  };
+}
+
 export function requireOwnerAdmin(redirectTo = "/") {
   return () => {
     if (typeof window === "undefined") return;
